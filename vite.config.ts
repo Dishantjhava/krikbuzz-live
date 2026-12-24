@@ -6,6 +6,9 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 3000,
     strictPort: true,
-    proxy: { '/api': 'http://127.0.0.1:3100' },
+    proxy: {
+      '/api': 'http://127.0.0.1:3100',
+      '^/ws(?:\\?|$)': { target: 'http://127.0.0.1:3100', ws: true },
+    },
   },
 });

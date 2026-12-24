@@ -27,10 +27,11 @@ Open **http://localhost:3000**. Check **http://localhost:3000/api/health** for `
 | `git log --oneline`                                           | Verify that the ZIP retained the commits. There is no need for another git init.                |
 | `npm ci`                                                      | Reproduce the versions recorded in package-lock.json.                                           |
 | `npm run setup`                                               | Generate local secrets once and wait for PostgreSQL and Redis to become healthy.                |
-| `npm run dev`                                                 | Run Vite on port 3000 and Fastify on 3100. Vite proxies /api to Fastify.                        |
+| `npm run dev`                                                 | Run Vite on port 3000 and Fastify on 3100. Vite proxies /api and /ws to Fastify.                |
 | `npm test`                                                    | Run cricket, PostgreSQL, Redis and API tests. Keep both services running.                       |
 | `npm run test:redis`                                          | Verify Node connectivity, a test message and a failed connection.                               |
 | `npm run test:outbox`                                         | Test ordering, rollback, retries, restarts, retention and local publication latency.            |
+| `npm run test:gateway`                                        | Test real WebSocket clients, two processes, Redis recovery and local delivery latency.          |
 | `npm run build` then `npm start`                              | Type-check, build the UI and serve everything from one process on port 3000. Stop dev first.    |
 | `npx playwright install chromium` then `npm run test:browser` | Install the test browser once, build and test the actual UI with a temporary PostgreSQL schema. |
 
@@ -70,6 +71,32 @@ A blank `published_at` indicates pending or leased work. After repeated failures
 
 Run `npm run test:outbox` with both services up. Tests use isolated PostgreSQL schemas and Redis channels. They start temporary Node processes on ephemeral ports and simulate an unreachable Redis endpoint without stopping Docker services.
 
+## Day 2, Milestone 3 · Public WebSocket gateway
+
+The native endpoint is `/ws?matchId=<id>&since=<seq>`. Run the app normally, open http://localhost:3000 and try this in the browser console. The React views continue polling independently.
+
+```js
+const { matches } = await fetch('/api/matches').then((res) => res.json());
+const demo = matches.find((match) => match.id === 'demo');
+const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+const feed = new WebSocket(`${scheme}://${location.host}/ws?matchId=demo&since=${demo.seq}`);
+feed.onmessage = (event) => console.log(JSON.parse(event.data));
+// Run feed.close() when finished.
+```
+
+Connect directly to Fastify on port 3100 in development or through the Vite proxy on 3000. The production server shares port 3000 with HTTP. Use WSS behind a TLS proxy that forwards WebSocket upgrades. Set `WS_ALLOWED_ORIGINS` to a comma-separated list of exact browser origins including scheme and any port. It defaults to `http://localhost:3000,http://127.0.0.1:3000`. Clients without an Origin header can watch publicly. Never put a token or password in the URL. Application messages from clients are forbidden.
+
+| Frame                                                     | Meaning                                                                                        |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `ball`                                                    | Original recorded Ball fields plus `matchId`. The identity is `(matchId, seq)`.                |
+| `{"type":"gap","matchId":"demo","since":80,"through":83}` | Sequences 81–83 were skipped. Live delivery continues after 83. This frame contains no scores. |
+
+**Milestone 3 is live-only.** An older cursor, a live jump or a missed update during Redis recovery can produce a gap frame. For the demo, inspect `GET /api/matches/demo/balls?since=80` and keep results through the reported boundary. Do not treat a gap as delivery of the missing balls. Automatic ordered replay is reserved for Milestone 4.
+
+Malformed parameters return HTTP 400, rejected origins 403, unknown matches 404 and future cursors 409. Unavailable subscriptions can return 503. A normal HTTP GET to `/ws` returns 426. A spectator sending application data is closed with 1008, oversized messages with 1009. Slow or unresponsive sockets may be terminated without a close frame.
+
+A failed committed-ball lookup or full match queue interrupts the stream with close code 1013. Reconnect from the last contiguous ball you actually received. A new connection reports any gap even if no further delivery has occurred. Use HTTP history to inspect the missing range until ordered replay is available.
+
 ## Accounts and configuration
 
 - Use **Sign in → New here? Create account**. Choose any test name, an email like `fan@example.test` and a unique local password of 8–128 characters. No shared password or preconfigured admin is shipped.
@@ -80,6 +107,6 @@ Run `npm run test:outbox` with both services up. Tests use isolated PostgreSQL s
 
 ## Feature status and AI usage
 
-Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis infrastructure and publishes committed deliveries from a PostgreSQL outbox. The browser still polls for updates. WebSocket delivery, predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, load testing and public deployment are still planned. See the [AI usage log](AI_USAGE.md).
+Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a live WebSocket gateway. The browser still polls for updates. Socket replay, React reconnection, predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, competition load testing and public deployment are still planned. See the [AI usage log](AI_USAGE.md).
 
 Codex assisted with planning, code, tests, documentation and debugging. OpenAI image generation supplied the illustrative stadium background. The match centre uses local fonts via Fontsource and flags from flag-icons. All displayed delivery descriptions are deterministic labels. No runtime LLM, API key or paid model call is involved in Day 1.

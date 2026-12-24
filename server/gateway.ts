@@ -1,0 +1,146 @@
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { WebSocketServer } from 'ws';
+import { LiveMatch } from './live.ts';
+
+type Options = { prefix?: string; origins?: string; heartbeatMs?: number };
+
+function reject(socket: Duplex, status: number) {
+  if (!socket.destroyed) {
+    socket.end(
+      'HTTP/1.1 ' + status + ' Upgrade rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+      () => socket.destroy(),
+    );
+  }
+}
+
+export function installGateway(app: FastifyInstance, pool: Pool, options: Options = {}) {
+  const prefix = options.prefix ?? process.env.REDIS_CHANNEL_PREFIX ?? 'match';
+  const allowed =
+    options.origins ??
+    process.env.WS_ALLOWED_ORIGINS ??
+    'http://localhost:3000,http://127.0.0.1:3000';
+  const origins = new Set(
+    allowed
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
+  );
+  const server = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: 1024,
+    maxFragments: 16,
+    maxBufferedChunks: 32,
+  });
+  const rooms = new Map<string, LiveMatch>();
+  const pending = new Set<Duplex>();
+  let stopping = false;
+
+  function release(id: string, room: LiveMatch) {
+    if (room.pending || room.fans.size) return;
+    room.dispose();
+    if (rooms.get(id) === room) rooms.delete(id);
+  }
+
+  async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+    socket.on('error', () => socket.destroy());
+    if (stopping || pending.size >= 1024) return reject(socket, 503);
+    const url = req.url ?? '';
+    if (url.split('?', 1)[0] !== '/ws') return reject(socket, 404);
+    if (req.method !== 'GET' || req.headers.upgrade?.toLowerCase() !== 'websocket')
+      return reject(socket, 400);
+    const origin = req.headers.origin;
+    if (origin !== undefined && !origins.has(origin)) return reject(socket, 403);
+    if (
+      url.length > 256 ||
+      url.includes('#') ||
+      !url.startsWith('/ws?') ||
+      url.indexOf('?', 4) !== -1
+    )
+      return reject(socket, 400);
+    const query = new URLSearchParams(url.slice('/ws?'.length));
+    const id = query.get('matchId');
+    const since = query.get('since');
+    if (
+      query.size !== 2 ||
+      !id ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(id) ||
+      !since ||
+      !/^\d+$/.test(since) ||
+      !Number.isSafeInteger(Number(since))
+    )
+      return reject(socket, 400);
+
+    socket.pause();
+    pending.add(socket);
+    let room = rooms.get(id);
+    if (!room || room.disposed) {
+      room = new LiveMatch(pool, id, app.log, prefix + ':' + id);
+      rooms.set(id, room);
+    }
+    const match = room;
+    match.pending++;
+    const timer = setTimeout(() => socket.destroy(), 5000);
+    const finish = () => {
+      if (!pending.delete(socket)) return;
+      clearTimeout(timer);
+      match.pending--;
+      release(id, match);
+    };
+    socket.once('close', finish);
+    try {
+      if (!(await match.ready)) return reject(socket, 404);
+      if (stopping || socket.destroyed) return;
+      const boundary = await match.boundary();
+      if (stopping || socket.destroyed) return;
+      // A failed read or overflow may have retired this room during the upgrade.
+      if (!match.available) return reject(socket, 503);
+      if (Number(since) > boundary) return reject(socket, 409);
+      server.handleUpgrade(req, socket, head, (ws) => {
+        match.join(ws, Number(since), boundary, () => release(id, match));
+        socket.resume();
+      });
+    } catch {
+      reject(socket, 503);
+    } finally {
+      socket.off('close', finish);
+      finish();
+    }
+  }
+
+  app.server.on('upgrade', upgrade);
+  app.get('/ws', async (_, reply) =>
+    reply.code(426).header('Upgrade', 'websocket').send({ error: 'WebSocket upgrade required.' }),
+  );
+  const interval = options.heartbeatMs ?? 30_000;
+  let timer: NodeJS.Timeout;
+  let sweep = Promise.resolve();
+  function heartbeat() {
+    sweep = Promise.all(Array.from(rooms.values(), (room) => room.heartbeat())).then(() => {
+      if (!stopping) timer = setTimeout(heartbeat, interval);
+    });
+  }
+  timer = setTimeout(heartbeat, interval);
+
+  app.addHook('preClose', async () => {
+    stopping = true;
+    clearTimeout(timer);
+    for (const socket of pending) socket.destroy();
+    const draining = Array.from(rooms.values(), (room) => room.shutdown());
+    rooms.clear();
+    for (const ws of server.clients) ws.close(1001, 'Server shutting down');
+    const force = setTimeout(() => {
+      for (const ws of server.clients) ws.terminate();
+    }, 1000);
+    await Promise.all([
+      sweep,
+      ...draining,
+      new Promise<void>((resolve) => server.close(() => resolve())),
+    ]);
+    clearTimeout(force);
+    app.server.off('upgrade', upgrade);
+  });
+}

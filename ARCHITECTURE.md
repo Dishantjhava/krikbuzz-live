@@ -1,5 +1,45 @@
 # Krikbuzz Live architecture · Day 2
 
+## Milestone 3 · Live WebSocket gateway
+
+```text
+  Fastify simulator or admin
+             │
+  PostgreSQL transaction ────────────→ HTTP snapshots → React polling
+    balls + score + outbox
+             │ commit
+             ▼
+    outbox publisher → Redis match:demo
+                      ┌───────┴────────┐
+                      ▼                ▼
+                Gateway A          Gateway B
+                one listener       one listener
+                      │                │
+           Each reads the committed ball once by (match_id, seq)
+                      │                │
+              local socket set    local socket set
+                      ▼                ▼
+                  Fans A             Fans B
+```
+
+**Handshake.** The current page asks for snapshots over HTTP. A separate public spectator can request a persistent connection with `GET /ws?matchId=demo&since=80` and HTTP upgrade headers. Fastify's Node server exposes the upgrade event. `server/gateway.ts` checks the path, browser origin, match and cursor. The `ws` library validates the protocol handshake and sends HTTP 101 Switching Protocols. Vite forwards this path in development. No second listening port is required.
+
+**Spectator access.** Browser origins must exactly match `WS_ALLOWED_ORIGINS`. Public test clients may omit Origin. A non-browser client can supply its own Origin, so the server never uses it to authorize writes. The only application query parameters are matchId and since. The gateway logs error names and match IDs without request URLs. Application messages are refused, with separate limits of 1 KiB, 16 fragments and 32 buffered chunks. Existing admin simulation still requires authenticated HTTP access.
+
+**Registry and subscription.** A process-local map holds one `LiveMatch` per active match. Pending upgrades share setup. The first subscriber checks the match, connects and awaits the Redis subscription acknowledgement before reading the snapshot sequence. Overlapping handshakes can share that read. At most 1,024 upgrades wait at once, with a five-second socket deadline. Once the last fan and pending upgrade leave, the room destroys its dedicated Redis subscriber. With two gateways serving one match there are two subscriptions regardless of fan count. Many simultaneous matches could eventually warrant multiplexing channels on fewer connections.
+
+**Committed events and ordering.** The outbox remains unchanged. The gateway treats Redis as a hint and validates the channel's match and sequence. One indexed lookup per new notification per gateway retrieves the original committed ball. This adds a database round trip but prevents forged scores or uncommitted rows reaching spectators. The gateway encodes one JSON string per ball and shares it across local sockets. A serial queue preserves notification order across asynchronous reads and batched sends. Repeated or lower sequences are ignored. A backlog beyond 256 outstanding jobs or a failed broadcast query closes affected streams with 1013.
+
+**Joining during a delivery.** Immediately before upgrading, the gateway checks that the room is still available. Registration compares the captured SQL boundary with the latest verified broadcast. An event processed during the handshake is covered by a gap frame. Events still queued will reach the registered fan through ordinary fan-out. Only an empty room can use the first fan's boundary to skip delayed notifications. A later join cannot suppress pending balls needed by existing fans.
+
+**Interruptions.** Gateway queries have a three-second read timeout once dispatched. If a lookup fails, or the 257th outstanding job would exceed the queue limit, the room drops its subscription and closes existing streams with 1013. An upgrade racing the interruption returns 503. Queued jobs stop without further SQL reads. Reconnect using the last contiguous sequence received by the client. The next boundary check exposes the gap even if the failed delivery was the final ball. Shutdown clears setup and heartbeat timers, aborts pending sockets and waits for active reads, queued work and any heartbeat sweep to settle.
+
+**Gaps and recovery.** An older cursor, sequence jump or missed Redis publication produces a `gap` frame for `(since, through]`. A future cursor is rejected with 409. The live send cursor advances past a reported gap. It is not an acknowledgement by the fan. Existing sockets survive a Redis disconnect. The subscriber reconnects with bounded jittered backoff, restores the subscription and checks the PostgreSQL boundary again, even if no later ball arrives. New handshakes can fail with 503 until ready. A connection interrupted without a close event is detected using Redis pings and a socket timeout. Milestone 4 will add ordered replay and buffering across the boundary. No exactly-once guarantee applies.
+
+**Resource limits.** Every 30 seconds a shared heartbeat scans sockets, terminates those missing the previous pong and pings the rest. A send that would exceed 64 KiB of queued WebSocket bytes including a frame header terminates that reader. This threshold bounds the application send queue, excluding kernel and TLS buffers. Fan-out and heartbeat scans yield to the event loop after each 256 sockets. Shutdown rejects new upgrades, closes pending handshakes, disposes subscriptions and sends 1001 to spectators. After one second it terminates remaining sockets.
+
+**Scaling trade-offs.** Sending to N fans still requires O(N) writes. For 100,000 connections, budget file descriptors, memory per socket, TLS CPU, outbound bandwidth and event-loop delay. If every socket approached 64 KiB queued, that alone would approach 6.1 GiB. Keep per-message compression disabled for these small JSON events. Compression could reduce bandwidth for larger payloads but adds CPU, memory and scheduling overhead. A WebSocket-aware load balancer can distribute connections across gateways. Plan for simultaneous reconnects, database reads during handshakes and uneven match popularity. Measure these separately before claiming production capacity.
+
 ## Milestone 2 · Transactional outbox
 
 ```text
@@ -86,4 +126,4 @@ The server issues an eight-hour signed token containing the user ID. The browser
 
 The simulator uses one-run wides, no-balls or byes, regular batting outcomes and bowled dismissals. A free hit prevents a bowled dismissal. Five bowlers rotate. There are no run-outs, injury substitutions, rain rules or super overs. India always bats first. This is a controlled simulation for testing.
 
-The frontend requests snapshots roughly once per second. It can miss the one-second fan delivery target, and 100,000 polling viewers could approach 100,000 HTTP requests per second. WebSocket gateways and the 50-client delivery test remain future work. Time to a Redis subscriber covers only part of the future delivery path.
+The frontend requests snapshots roughly once per second. It can miss the one-second fan delivery target, and 100,000 polling viewers could approach 100,000 HTTP requests per second. The gateway is independently testable. React migration, browser reconnection and the 50-client competition test remain future work.

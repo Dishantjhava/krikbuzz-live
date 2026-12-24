@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import serveStatic from '@fastify/static';
 import { Pool } from 'pg';
 import { createApi } from './api.ts';
+import { installGateway } from './gateway.ts';
 import { localConfig, migrate } from './database.ts';
 import { startSimulator } from './matches.ts';
 import { startOutbox } from './outbox.ts';
@@ -12,6 +13,7 @@ const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000 });
 pool.on('error', (error) => console.error('Idle database connection closed', error.message));
 await migrate(pool);
 const app = await createApi(pool, secret);
+installGateway(app, pool);
 const serve = process.argv.includes('--serve');
 if (serve) {
   await app.register(serveStatic, { root: fileURLToPath(new URL('../dist/', import.meta.url)) });

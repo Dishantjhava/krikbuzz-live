@@ -85,6 +85,33 @@ Run `npm run dev`, subscribe with `docker compose exec redis redis-cli SUBSCRIBE
 
 In the 25 December 2026 full test run, two independent server processes shared an isolated schema and delivered sequences 1–12 in order to one Redis subscriber. A separate single-worker test forced 20 successive deliveries due, waiting for receipt between each. It used the same process's monotonic clock immediately before `advance()` and inside the subscriber callback. Median 73.9 ms, nearest-rank p95 106.1 ms, maximum 197.6 ms. This includes scoring, database work, worker scheduling and Redis. It excludes WebSockets, internet traffic and browser rendering. A 50-fan test is still needed.
 
+## Day 2, Milestone 3 · Demonstrate the public gateway
+
+1. Start the app and open the browser console example from the README. In Network, filter by WS and inspect the `/ws` request. Show HTTP 101 and successive JSON frames on the same connection. React continues making its existing snapshot requests.
+2. Reconnect manually with `since=0` on a running match. Show the gap frame. A gap through 83 tells a fan at 80 that 81–83 are missing. Point to the HTTP history route and explain that automatic delivery of this range belongs to Milestone 4.
+3. Run `npm run test:gateway`. In `tests/gateway.test.ts`, show the six-spectator test. Redis reports one subscription for the match and the test observes a single recorded-ball query. Closing the last fan releases that subscription.
+4. Open `server/live.ts`. Follow one notification through the ordered work queue, PostgreSQL lookup, shared JSON string and socket writes. A duplicate sequence is skipped. A slow spectator loses its socket before the queue grows past the limit.
+5. Show the heartbeat and proxy outage tests. One client disables automatic pong responses. A local proxy holds only one test subscriber offline while the outbox publishes. After reconnection the gateway reports the gap and sends the next live ball.
+
+### Local gateway measurements · 25 December 2026
+
+The dedicated gateway run used 10 local Node `ws` clients, five on each of two Fastify listeners in one test process. The test marked each delivery due, started a monotonic clock immediately before `advance()` and timed each client message after JSON parsing. It waited for one delivery to reach the clients before starting the next. The path included PostgreSQL, the actual outbox worker, Redis, gateway reads, serialization and loopback WebSockets.
+
+| Dedicated run | Deliveries | Expected | Received | Missing | Duplicate | Out of order | Median  | P95      | Maximum  |
+| ------------- | ---------- | -------- | -------- | ------- | --------- | ------------ | ------- | -------- | -------- |
+| Initial       | 10         | 100      | 100      | 0       | 0         | 0            | 54.7 ms | 106.7 ms | 118.7 ms |
+| Final review  | 10         | 100      | 100      | 0       | 0         | 0            | 57.5 ms | 118.3 ms | 135.2 ms |
+
+The counts are per client and sequence. P95 uses nearest rank across all 100 receipts. A separate test started two independent Node server processes, confirmed two Redis subscriptions and compared the same committed delivery at both clients. The latency run excludes internet routing, TLS, browser rendering and reconnect storms. It cannot establish 50-client or 100,000-fan performance.
+
+### Demonstrate the failure cases
+
+**What if two balls arrive while I join?** The handshake test pauses after reading sequence 0. The existing fan receives balls 1 and 2. The joining fan sees a gap through 2, then receives ball 3. Registration checks both the database boundary and the latest verified broadcast. A new fan's boundary cannot hide a delayed notification from earlier fans.
+
+**What if the final lookup stalls?** The test locks the isolated balls table. The gateway times out the read, leaves the fan's cursor at 0 and closes with 1013. After the lock is released, reconnecting from 0 reports a gap through 1 without another delivery. Keep the last contiguous sequence locally until the missing history is recovered.
+
+**What if the queue fills?** With the first lookup blocked, the 257th notification interrupts the room. The test observes one ball query, close code 1013 and HTTP 503 for a paused upgrade. A fresh connection reports the entire missing range of 1–257. This bounds work and makes the interruption visible.
+
 ## Resume in the VS Code extension
 
 Open this project folder, select the local workspace in Codex and begin a new conversation with the following prompt.
