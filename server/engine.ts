@@ -37,7 +37,7 @@ function open(team: Team): Innings {
 }
 
 export function newMatch(): Match {
-  return { id: 'demo', round: 1, seq: 0, innings: [open('IND')] };
+  return { id: 'demo', round: 1, firstSeq: 1, seq: 0, innings: [open('IND')] };
 }
 
 // A small set of physically consistent outcomes. All wickets are bowled.
@@ -71,6 +71,7 @@ export function deliver(previous: Match, proposed: Outcome, at: string) {
     else {
       // Reset the score, but never reuse a delivery sequence on /ws or HTTP.
       match.round++;
+      match.firstSeq = match.seq + 1;
       match.innings = [open('IND')];
     }
   }

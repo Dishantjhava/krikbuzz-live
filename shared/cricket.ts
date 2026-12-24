@@ -56,7 +56,13 @@ export type Innings = {
   batting: Bat[];
   bowling: Bowl[];
 };
-export type Match = { id: 'demo'; round: number; seq: number; innings: Innings[] };
+export type Match = {
+  id: 'demo';
+  round: number;
+  seq: number;
+  firstSeq: number;
+  innings: Innings[];
+};
 export type Outcome = 0 | 1 | 2 | 3 | 4 | 6 | 'W' | 'Wd' | 'Nb' | 'B';
 export type Ball = {
   type: 'ball';

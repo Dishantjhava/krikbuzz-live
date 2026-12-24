@@ -1,0 +1,122 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Check, Share2 } from 'lucide-react';
+import { useMatch } from './useMatch.ts';
+import { AccountMenu } from './Account.tsx';
+import { Hero } from './Hero.tsx';
+import { Feed } from './Feed.tsx';
+import { ScorePanel, FullScore } from './Scorecard.tsx';
+import '@fontsource-variable/inter';
+import '@fontsource/barlow-condensed/latin-600.css';
+import './styles.css';
+
+function Share() {
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!message) return;
+    const id = setTimeout(() => setMessage(''), 2500);
+    return () => clearTimeout(id);
+  }, [message]);
+  async function share() {
+    const url = window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: document.title, url });
+        return;
+      } catch (e) {
+        if (e instanceof Error && e.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setMessage('Link copied');
+    } catch {
+      setMessage('Copy the link from your address bar');
+    }
+  }
+  return (
+    <div className="share">
+      <button className="icon" aria-label="Share match" onClick={share} title="Share match">
+        {message === 'Link copied' ? <Check /> : <Share2 />}
+      </button>
+      {message && <span role="status">{message}</span>}
+    </div>
+  );
+}
+const pages = { live: 'Match centre', scorecard: 'Scorecard', deliveries: 'Ball by ball' };
+function currentPage() {
+  const key = window.location.hash.slice(1);
+  return Object.hasOwn(pages, key) ? key : 'live';
+}
+function go(key: string) {
+  window.location.hash = key;
+}
+function App() {
+  const { match, offline, retry } = useMatch();
+  const [page, setPage] = useState(currentPage);
+  useEffect(() => {
+    function change() {
+      setPage(currentPage());
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener('hashchange', change);
+    return () => window.removeEventListener('hashchange', change);
+  }, []);
+  return (
+    <>
+      <header>
+        <div className="wrap">
+          <a href="#live" className="logo" aria-label="Krikbuzz Live">
+            <img src="/ball.svg" alt="" />
+            Krikbuzz<span>LIVE</span>
+          </a>
+          <nav aria-label="Match views">
+            {Object.entries(pages).map(([key, label]) => (
+              <a key={key} href={'#' + key} aria-current={key === page ? 'page' : undefined}>
+                {label}
+              </a>
+            ))}
+          </nav>
+          <div className="tools">
+            <Share />
+            <AccountMenu />
+          </div>
+        </div>
+      </header>
+      <main className="wrap">
+        {match ? (
+          <>
+            <Hero match={match} offline={offline} />
+            {page === 'scorecard' ? (
+              <FullScore match={match} />
+            ) : page === 'deliveries' ? (
+              <Feed key={'all' + match.round} match={match} />
+            ) : (
+              <div className="columns">
+                <Feed key={match.round} match={match} openAll={() => go('deliveries')} />
+                <ScorePanel match={match} openAll={() => go('scorecard')} />
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="panel loading" role="status">
+            {offline ? (
+              <>
+                <h2>Match temporarily unavailable</h2>
+                <button className="primary" onClick={retry}>
+                  Try again
+                </button>
+              </>
+            ) : (
+              'Loading live match…'
+            )}
+          </div>
+        )}
+      </main>
+      <footer className="wrap">
+        Krikbuzz Live · Simulated match · Scores update automatically
+      </footer>
+    </>
+  );
+}
+createRoot(document.getElementById('root')!).render(<App />);

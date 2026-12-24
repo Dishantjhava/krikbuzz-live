@@ -12,7 +12,11 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "api": "tsx watch server/main.ts",
-    "grant-admin": "tsx server/grant-admin.ts"
+    "grant-admin": "tsx server/grant-admin.ts",
+    "dev": "concurrently -k \"npm:api\" \"npm:web\"",
+    "web": "vite",
+    "build": "npm run typecheck && vite build",
+    "start": "tsx server/main.ts --serve"
   },
   "dependencies": {
     "@fastify/jwt": "^10.2.10",
@@ -22,6 +26,7 @@
     "@fontsource/barlow-condensed": "^5.3.1",
     "@node-rs/argon2": "^2.2.2",
     "fastify": "^5.12.10",
+    "flag-icons": "^7.9.0",
     "lucide-react": "^1.96.0",
     "pg": "^8.23.1",
     "react": "^19.3.1",
