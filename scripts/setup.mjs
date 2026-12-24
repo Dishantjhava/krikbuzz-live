@@ -7,6 +7,7 @@ if (!existsSync('.env')) {
     'POSTGRES_PASSWORD=' + password,
     'DATABASE_URL=postgresql://krikbuzz:' + password + '@127.0.0.1:55432/krikbuzz',
     'JWT_SECRET=' + randomBytes(48).toString('hex'),
+    'REDIS_URL=redis://127.0.0.1:56379',
     '',
   ];
   writeFileSync('.env', env.join('\n'), { flag: 'wx', mode: 0o600 });

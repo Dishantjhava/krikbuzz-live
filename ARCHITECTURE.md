@@ -1,5 +1,11 @@
 # Krikbuzz Live architecture · Day 1
 
+## Day 2, Milestone 1 · Redis infrastructure
+
+The HTTP path below still handles every delivery. Docker Compose runs Redis alongside PostgreSQL. A local Node check connects through port 56379, subscribes on a unique test channel and publishes a probe through a second connection. The check disables automatic retries so connection failures surface promptly. There is no Redis connection in the application startup path.
+
+Future gateways will subscribe to match notifications so each can reach its own fans. Redis Pub/Sub only sends messages to current subscribers. A disconnected gateway can miss a notification even when publication succeeds. PostgreSQL keeps the committed score and sequence history needed for replay. Recovery and live publication are future work.
+
 ## Running system
 
 ```text

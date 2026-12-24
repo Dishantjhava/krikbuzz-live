@@ -60,6 +60,13 @@ The Day 1 polling path can send approximately one query per viewer each second. 
 
 In the local Day 1 run the server restarted after sequence 165. The next saved ball was 166. The first 169 events were contiguous and the largest gap between database delivery timestamps was 2.895 seconds. This is one local observation of simulator cadence. WebSocket delivery latency and 100,000-user capacity remain unmeasured.
 
+## Day 2, Milestone 1 · Show that Redis is reachable
+
+1. Run `docker compose ps` and `docker compose exec redis redis-cli ping`. Explain that `PONG` proves Redis responds inside its container.
+2. Run `npm run test:redis`. Open `tests/redis.test.ts` and show how two Node connections exchange a probe over the mapped host port. The subscriber waits for Redis to confirm the subscription before the publisher sends anything.
+3. Show the second test. A temporary TCP endpoint drops the connection so the test can verify failure handling without disturbing the running Redis service.
+4. Explain why losing a notification matters. If a gateway misses sequence 83, the saved ball in PostgreSQL will allow replay. This milestone tests connectivity only. Match updates still use HTTP polling.
+
 ## Resume in the VS Code extension
 
 Open this project folder, select the local workspace in Codex and begin a new conversation with the following prompt.

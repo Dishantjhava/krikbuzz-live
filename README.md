@@ -20,19 +20,32 @@ npm run setup
 npm run dev
 ```
 
-Open **http://localhost:3000**. Check **http://localhost:3000/api/health** for `{"status":"ok"}`. The first ball will appear automatically. Use **Ctrl+C** to stop the servers. Use `docker compose stop` to pause the database. To resume, run `npm run setup` and `npm run dev`. Running setup again keeps the original credentials and volume.
+Open **http://localhost:3000**. Check **http://localhost:3000/api/health** for `{"status":"ok"}`. The first ball will appear automatically. Use **Ctrl+C** to stop the servers. Use `docker compose stop` to stop PostgreSQL and Redis. To resume, run `npm run setup` and `npm run dev`. Running setup again keeps the original credentials and volume.
 
 | Command                                                       | Why it exists                                                                                   |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `git log --oneline`                                           | Verify that the ZIP retained the commits. There is no need for another git init.                |
 | `npm ci`                                                      | Reproduce the versions recorded in package-lock.json.                                           |
-| `npm run setup`                                               | Generate a local password and signing secret once, then start PostgreSQL 17 on 127.0.0.1:55432. |
+| `npm run setup`                                               | Generate local secrets once and wait for PostgreSQL and Redis to become healthy.                |
 | `npm run dev`                                                 | Run Vite on port 3000 and Fastify on 3100. Vite proxies /api to Fastify.                        |
-| `npm test`                                                    | Run cricket, PostgreSQL and API tests. Keep Docker running.                                     |
+| `npm test`                                                    | Run cricket, PostgreSQL, Redis and API tests. Keep both services running.                       |
+| `npm run test:redis`                                          | Verify Node connectivity, a test message and a failed connection.                               |
 | `npm run build` then `npm start`                              | Type-check, build the UI and serve everything from one process on port 3000. Stop dev first.    |
 | `npx playwright install chromium` then `npm run test:browser` | Install the test browser once, build and test the actual UI with a temporary PostgreSQL schema. |
 
 The tests create and remove dedicated schemas in the configured database. Use a local development database with permission to create schemas. Set CHROMIUM_PATH if you want the tests to use an existing Chromium binary.
+
+## Redis setup for Day 2, Milestone 1
+
+If you already have a Day 1 checkout, stop the development servers and run `npm ci` and `npm run setup`. Keep your existing `.env` and PostgreSQL volume. PostgreSQL stays on `127.0.0.1:55432`. The Node client defaults to `redis://127.0.0.1:56379` when `REDIS_URL` is absent. New setups include this address in `.env`. Set `REDIS_URL` to override the client address.
+
+```sh
+docker compose ps
+docker compose exec redis redis-cli ping
+npm run test:redis
+```
+
+Both services should show `healthy`. Expect `PONG` inside Redis and two passing tests from Node. If only the Node check fails, check the host port and `REDIS_URL`. The local Redis service has no password and publishes its port on loopback only. Keep this configuration local.
 
 ## Accounts and configuration
 
@@ -44,6 +57,6 @@ The tests create and remove dedicated schemas in the configured database. Use a 
 
 ## Feature status and AI usage
 
-Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. The client temporarily polls for updates. WebSockets, Redis, predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, load testing and public deployment are still planned.
+Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. The client temporarily polls for updates. Day 2 Milestone 1 adds Redis infrastructure and installs `ws`. Only the infrastructure tests use Redis. Live publication, WebSocket delivery, predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, load testing and public deployment are still planned. See the [AI usage log](AI_USAGE.md).
 
 Codex assisted with planning, code, tests, documentation and debugging. OpenAI image generation supplied the illustrative stadium background. The match centre uses local fonts via Fontsource and flags from flag-icons. All displayed delivery descriptions are deterministic labels. No runtime LLM, API key or paid model call is involved in Day 1.
