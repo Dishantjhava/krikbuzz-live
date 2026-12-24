@@ -4,8 +4,9 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { WebSocketServer } from 'ws';
 import { LiveMatch } from './live.ts';
+import { ReplayBudget } from './replay.ts';
 
-type Options = { prefix?: string; origins?: string; heartbeatMs?: number };
+type Options = { prefix?: string; origins?: string; heartbeatMs?: number; reconcileMs?: number };
 
 function reject(socket: Duplex, status: number) {
   if (!socket.destroyed) {
@@ -36,6 +37,7 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     maxBufferedChunks: 32,
   });
   const rooms = new Map<string, LiveMatch>();
+  const budget = new ReplayBudget();
   const pending = new Set<Duplex>();
   let stopping = false;
 
@@ -78,15 +80,18 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     pending.add(socket);
     let room = rooms.get(id);
     if (!room || room.disposed) {
-      room = new LiveMatch(pool, id, app.log, prefix + ':' + id);
+      room = new LiveMatch(pool, id, app.log, prefix + ':' + id, budget, options.reconcileMs);
       rooms.set(id, room);
     }
     const match = room;
+    const cursor = Number(since);
+    const ticket = { through: 0 };
     match.pending++;
     const timer = setTimeout(() => socket.destroy(), 5000);
     const finish = () => {
       if (!pending.delete(socket)) return;
       clearTimeout(timer);
+      match.connecting.delete(ticket);
       match.pending--;
       release(id, match);
     };
@@ -94,13 +99,16 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     try {
       if (!(await match.ready)) return reject(socket, 404);
       if (stopping || socket.destroyed) return;
-      const boundary = await match.boundary();
+      // Register before SQL so a concurrent broadcast can raise our target.
+      match.connecting.add(ticket);
+      const boundary = await match.boundary(cursor);
       if (stopping || socket.destroyed) return;
       // A failed read or overflow may have retired this room during the upgrade.
       if (!match.available) return reject(socket, 503);
-      if (Number(since) > boundary) return reject(socket, 409);
+      if (cursor > Math.max(boundary, ticket.through)) return reject(socket, 409);
+      if (cursor < Math.max(boundary, ticket.through) && budget.full) return reject(socket, 503);
       server.handleUpgrade(req, socket, head, (ws) => {
-        match.join(ws, Number(since), boundary, () => release(id, match));
+        match.join(ws, cursor, boundary, ticket.through, () => release(id, match));
         socket.resume();
       });
     } catch {
@@ -138,6 +146,7 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     await Promise.all([
       sweep,
       ...draining,
+      budget.drain(),
       new Promise<void>((resolve) => server.close(() => resolve())),
     ]);
     clearTimeout(force);

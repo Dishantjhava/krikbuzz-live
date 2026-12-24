@@ -1,5 +1,64 @@
 # Krikbuzz Live architecture · Day 2
 
+## Milestone 4 · Ordered WebSocket replay
+
+```mermaid
+sequenceDiagram
+    participant F as Spectator
+    participant G as Gateway
+    participant R as Redis
+    participant P as PostgreSQL
+    F->>G: Disconnect after applying 100
+    P->>P: Commit balls 101 to 105 and outbox entries
+    Note over R,F: Pub/Sub has no offline inbox
+    F->>G: /ws?matchId=demo&since=100
+    G->>R: Ensure shared match subscription
+    R-->>G: Subscription ready
+    G->>G: Register pending spectator
+    G->>P: Read committed head
+    P-->>G: 105
+    G-->>F: HTTP 101
+    G->>P: Ordered page after 100 through 105
+    R-->>G: Outbox announces 106
+    G->>P: Verify 106
+    G->>G: Remember 106 and raise target
+    P-->>G: Original balls 101 to 105
+    G-->>F: 101, 102, 103, 104, 105
+    G-->>F: Drain 106
+    G->>G: Cursor equals target, enter LIVE
+    R-->>G: Outbox announces 107
+    G->>P: Verify 107
+    G-->>F: Live 107
+```
+
+### One writer per spectator
+
+- **Connecting.** `server/gateway.ts` awaits subscription setup, adds a pending spectator to the match and then reads the committed boundary. A concurrent verified broadcast can raise that spectator's target during the read. If a shared read predates the supplied cursor, the gateway refreshes the snapshot before returning 409. The room must still be available before HTTP 101.
+- **Replaying.** `server/replay.ts` starts one writer for the missing prefix. The boundary fixes the end of this prefix even as the simulator advances. The only valid next frame has sequence `cursor + 1`. The cursor advances after the local WebSocket send queues successfully. Delivery to the browser is unconfirmed. Reconnect using the last contiguous sequence the client applied.
+- **Draining.** A live notification raises a target without starting a competing writer. Each spectator needs only two numbers to describe its outstanding interval. The room retains the last 128 verified live frames, shared by reference. Cache eviction is safe because the writer can fetch every missing sequence from PostgreSQL. A jump from 100 to verified 104 reads 101–103 first and then drains 104. Lower or duplicate targets do nothing.
+- **Live.** The final target check and switch to direct sends run synchronously. An arrival either extends the writer's target or encounters a live socket. An ordinary verified successor uses the existing shared serialization path. A replaying fan never blocks the match queue on its socket.
+- **Closed.** A disconnected socket stops issuing reads and writes. Queued pages skip SQL if every requesting socket has left. An already dispatched query can finish or time out. Shutdown stops timers, rejects pending connections, closes sockets and waits for writers and active work.
+
+### Database and memory limits
+
+```sql
+SELECT event FROM balls
+WHERE match_id = $1 AND seq > $2 AND seq <= $3
+ORDER BY seq LIMIT $4
+```
+
+`$2` is the last queued sequence, `$3` is the smaller of the target and the next page end, and `$4` is 128. The existing primary key `(match_id, seq)` supports an ordered range scan. The code validates page length and every sequence before sending that page. Missing data causes 1013 rather than stepping over a hole. The original JSONB event supplies every field and the row's match supplies `matchId`. Each page uses an independent pool query. The ball log is append-only and the scoreboard and ball commit together, so no transaction spans a socket wait.
+
+A gateway limits replay to 64 active writers and four simultaneous history queries. Identical in-flight pages for the same match share a query and encoded frames. Other pages wait in FIFO order. A new request requiring replay can receive 503 at capacity. An established socket that newly requires a writer at capacity closes with 1013. Up-to-date spectators can still join. These are local engineering limits and require tuning under load.
+
+Replay checks queued bytes before each write. Above the 32 KiB replay allowance it waits in 10 ms steps for up to five seconds per blocked frame. The existing 64 KiB hard send limit still protects live sockets. Each writer yields every 32 frames. A replay failure closes the affected socket with 1013. A failed shared verification or overflow of the 256-job notification queue interrupts the room. Later attempts resume from the client's applied cursor.
+
+### Recovering without a successor
+
+Every two seconds an active room with no queued work compares the committed head with the highest verified target. Redis readiness also enqueues a check. A single missing final ball uses one shared verified broadcast. Longer gaps use bounded replay. This continues for established clients during a Redis outage, even when the publisher restarts. A delayed publication already covered by recovery is harmless. A busy queue, database failure or large backlog can extend recovery beyond the interval. Pub/Sub alone cannot identify an absent final notification.
+
+For H historical deliveries, a single replay sends O(H) frames with about ceil(H/128) page queries before draining. Each page uses an index seek plus a bounded scan. Live fan-out to F spectators takes O(F) writes. Space scales with sockets, bounded send queues, the 128-frame per-match cache and at most one page per active writer. It does not grow with the full match history. At 100,000 simultaneous reconnects, handshake admission and replay slots would saturate early. Measure proxy and TLS capacity, database reads, serialization CPU and outbound bandwidth before raising limits. Distribute traffic across gateways and use jittered retries to avoid synchronized reconnects.
+
 ## Milestone 3 · Live WebSocket gateway
 
 ```text
@@ -30,11 +89,11 @@
 
 **Committed events and ordering.** The outbox remains unchanged. The gateway treats Redis as a hint and validates the channel's match and sequence. One indexed lookup per new notification per gateway retrieves the original committed ball. This adds a database round trip but prevents forged scores or uncommitted rows reaching spectators. The gateway encodes one JSON string per ball and shares it across local sockets. A serial queue preserves notification order across asynchronous reads and batched sends. Repeated or lower sequences are ignored. A backlog beyond 256 outstanding jobs or a failed broadcast query closes affected streams with 1013.
 
-**Joining during a delivery.** Immediately before upgrading, the gateway checks that the room is still available. Registration compares the captured SQL boundary with the latest verified broadcast. An event processed during the handshake is covered by a gap frame. Events still queued will reach the registered fan through ordinary fan-out. Only an empty room can use the first fan's boundary to skip delayed notifications. A later join cannot suppress pending balls needed by existing fans.
+**Joining during a delivery.** Immediately before upgrading, the gateway checks that the room is still available. The pending registration and replay boundary are described above. Only an empty room can use the first fan's boundary to skip delayed notifications. A later join cannot suppress pending balls needed by existing fans.
 
-**Interruptions.** Gateway queries have a three-second read timeout once dispatched. If a lookup fails, or the 257th outstanding job would exceed the queue limit, the room drops its subscription and closes existing streams with 1013. An upgrade racing the interruption returns 503. Queued jobs stop without further SQL reads. Reconnect using the last contiguous sequence received by the client. The next boundary check exposes the gap even if the failed delivery was the final ball. Shutdown clears setup and heartbeat timers, aborts pending sockets and waits for active reads, queued work and any heartbeat sweep to settle.
+**Interruptions.** Gateway queries have a three-second read timeout once dispatched. If a lookup fails, or the 257th outstanding job would exceed the queue limit, the room drops its subscription and closes existing streams with 1013. An upgrade racing the interruption returns 503. Queued jobs stop without further SQL reads. Reconnect using the last contiguous sequence received by the client. The next connection replays missing balls even if the failed delivery was the final ball. Shutdown clears setup and heartbeat timers, aborts pending sockets and waits for active reads, queued work and any heartbeat sweep to settle.
 
-**Gaps and recovery.** An older cursor, sequence jump or missed Redis publication produces a `gap` frame for `(since, through]`. A future cursor is rejected with 409. The live send cursor advances past a reported gap. It is not an acknowledgement by the fan. Existing sockets survive a Redis disconnect. The subscriber reconnects with bounded jittered backoff, restores the subscription and checks the PostgreSQL boundary again, even if no later ball arrives. New handshakes can fail with 503 until ready. A connection interrupted without a close event is detected using Redis pings and a socket timeout. Milestone 4 will add ordered replay and buffering across the boundary. No exactly-once guarantee applies.
+**Redis recovery.** Existing sockets survive a Redis disconnect. The subscriber reconnects with bounded jittered backoff, restores the subscription and checks the PostgreSQL boundary again, even if no later ball arrives. New handshakes can fail with 503 until ready. A connection interrupted without a close event is detected using Redis pings and a socket timeout. No exactly-once guarantee applies.
 
 **Resource limits.** Every 30 seconds a shared heartbeat scans sockets, terminates those missing the previous pong and pings the rest. A send that would exceed 64 KiB of queued WebSocket bytes including a frame header terminates that reader. This threshold bounds the application send queue, excluding kernel and TLS buffers. Fan-out and heartbeat scans yield to the event loop after each 256 sockets. Shutdown rejects new upgrades, closes pending handshakes, disposes subscriptions and sends 1001 to spectators. After one second it terminates remaining sockets.
 
@@ -74,7 +133,7 @@ Simulator or admin → advance() → PostgreSQL transaction
 
 **Recovery trade-off.** Slow probes limit pressure on an unhealthy Redis service. Redis may recover just after a failed attempt and wait nearly 30 seconds for the next probe, plus worker scheduling, network time and backlog drain. Healthy publication latency does not apply during recovery.
 
-**Delivery semantics.** A successful Redis command with zero subscribers still counts as published. A crash after Redis accepts a message and before PostgreSQL records success can produce a duplicate. This provides retryable publication with at-least-once attempts and no exactly-once network guarantee. Pub/Sub has no offline mailbox. Future gateways must subscribe and buffer first, replay from PostgreSQL after the last contiguous sequence through a captured boundary, then drain buffered events in order. Ignore repeated identities, repair gaps and reconcile after subscriber outages even if no later event arrives.
+**Delivery semantics.** A successful Redis command with zero subscribers still counts as published. A crash after Redis accepts a message and before PostgreSQL records success can produce a duplicate. This provides retryable publication with at-least-once attempts and no exactly-once network guarantee. Pub/Sub has no offline mailbox. Gateways subscribe and buffer first, replay from PostgreSQL after the last contiguous sequence through a captured boundary, then drain buffered events in order. Ignore repeated identities, repair gaps and reconcile after subscriber outages even if no later event arrives.
 
 **Lifecycle.** Each server stops scheduling work on shutdown, waits for the active simulator and publication attempt, then closes Redis and PostgreSQL. Unfinished claims expire after a crash. Once a minute each worker deletes at most 1,000 outbox rows acknowledged over seven days ago. Pending rows and permanent balls are excluded. Monitor the oldest unpublished age and failure count during outages. The server logs identifiers, delays and error codes without connection URLs.
 

@@ -79,7 +79,7 @@ Run `npm run dev`, subscribe with `docker compose exec redis redis-cli SUBSCRIBE
 
 **Can 83 arrive twice?** Yes. In the failed acknowledgement test, Redis accepts 83 before PostgreSQL can mark it published. The test forces the lease to expire and observes the equivalent of 83, 83, 84. Show the Redis script in `server/publication.ts`. If Redis remembers 84 but PostgreSQL still needs 83, the worker checks its live claim and verifies that Redis has not changed before actually sending 83. A late worker that lost ownership cannot perform this repair.
 
-**How will a fan catch up?** A subscriber that disconnected at 82 can miss 83 entirely. A future gateway will buffer incoming messages while it replays committed balls after 82, then drain that buffer in order. Deduplicate by match and sequence. A successful publication only confirms that Redis accepted the command.
+**How will a fan catch up?** A subscriber that disconnected at 82 can miss 83 entirely. The gateway buffers arrivals while it replays committed balls after 82, then drains the buffer in order. Deduplicate by match and sequence. A successful publication only confirms that Redis accepted the command.
 
 ### Local measurement
 
@@ -88,10 +88,10 @@ In the 25 December 2026 full test run, two independent server processes shared a
 ## Day 2, Milestone 3 · Demonstrate the public gateway
 
 1. Start the app and open the browser console example from the README. In Network, filter by WS and inspect the `/ws` request. Show HTTP 101 and successive JSON frames on the same connection. React continues making its existing snapshot requests.
-2. Reconnect manually with `since=0` on a running match. Show the gap frame. A gap through 83 tells a fan at 80 that 81–83 are missing. Point to the HTTP history route and explain that automatic delivery of this range belongs to Milestone 4.
+2. Reconnect manually with `since=80` after ball 83. Milestone 4 now sends balls 81–83 in place of the temporary Milestone 3 gap frame. Compare them with the HTTP history route.
 3. Run `npm run test:gateway`. In `tests/gateway.test.ts`, show the six-spectator test. Redis reports one subscription for the match and the test observes a single recorded-ball query. Closing the last fan releases that subscription.
 4. Open `server/live.ts`. Follow one notification through the ordered work queue, PostgreSQL lookup, shared JSON string and socket writes. A duplicate sequence is skipped. A slow spectator loses its socket before the queue grows past the limit.
-5. Show the heartbeat and proxy outage tests. One client disables automatic pong responses. A local proxy holds only one test subscriber offline while the outbox publishes. After reconnection the gateway reports the gap and sends the next live ball.
+5. Show the heartbeat and proxy outage tests. One client disables automatic pong responses. A local proxy holds only one test subscriber offline while the outbox publishes. After reconnection the gateway replays the missing ball and sends the next live ball.
 
 ### Local gateway measurements · 25 December 2026
 
@@ -106,11 +106,67 @@ The counts are per client and sequence. P95 uses nearest rank across all 100 rec
 
 ### Demonstrate the failure cases
 
-**What if two balls arrive while I join?** The handshake test pauses after reading sequence 0. The existing fan receives balls 1 and 2. The joining fan sees a gap through 2, then receives ball 3. Registration checks both the database boundary and the latest verified broadcast. A new fan's boundary cannot hide a delayed notification from earlier fans.
+**What if two balls arrive while I join?** The handshake test pauses after reading sequence 0. The existing fan receives balls 1 and 2. The joining fan receives the same two balls, then receives ball 3. Registration checks both the database boundary and the latest verified broadcast. A new fan's boundary cannot hide a delayed notification from earlier fans.
 
-**What if the final lookup stalls?** The test locks the isolated balls table. The gateway times out the read, leaves the fan's cursor at 0 and closes with 1013. After the lock is released, reconnecting from 0 reports a gap through 1 without another delivery. Keep the last contiguous sequence locally until the missing history is recovered.
+**What if the final lookup stalls?** The test locks the isolated balls table. The gateway times out the read, leaves the fan's cursor at 0 and closes with 1013. After the lock is released, reconnecting from 0 recovers ball 1 without another delivery. Keep the last contiguous sequence locally until the missing history is recovered.
 
-**What if the queue fills?** With the first lookup blocked, the 257th notification interrupts the room. The test observes one ball query, close code 1013 and HTTP 503 for a paused upgrade. A fresh connection reports the entire missing range of 1–257. This bounds work and makes the interruption visible.
+**What if the queue fills?** With the first lookup blocked, the 257th notification interrupts the room. The test observes one ball query, close code 1013 and HTTP 503 for a paused upgrade. A fresh connection receives all 257 balls in three pages. This bounds work and makes the interruption visible.
+
+## Day 2, Milestone 4 · Show an ordered reconnect
+
+Open the [sequence diagram](ARCHITECTURE.md#milestone-4--ordered-websocket-replay). Run `npm run test:replay`. Start with the test that connects to a different gateway after applying ball 100. It checks the complete stored objects for 101–105 and the following live ball 106. Then demonstrate the tests that hold the first historical send and the first buffered send. The existing spectator continues to receive balls during both pauses.
+
+### Seven interview questions
+
+**1. Why use a sequence cursor?**
+
+- **Beginner.** A fan who has processed ball 100 asks for everything after 100. A wide can repeat an over position and a new round starts the score again. The sequence keeps counting.
+- **Senior.** The identity is `(matchId, seq)`. Ordering is per match. The server queues only the next contiguous event. The client should apply each identity idempotently and persist its last contiguous applied sequence. Socket writes can be lost after queuing, so retries across connections can repeat events.
+
+**2. What if 106 arrives while history is loading?**
+
+- **Beginner.** Record that the fan needs 106, finish 101–105 and send 106 next.
+- **Senior.** Register before the boundary query. Only one writer can advance the cursor. A verified notification raises its target while the writer is busy. Drain through that target, checking again after each await. The final comparison and live transition run in one synchronous turn. Test both the pending upgrade and the drain race.
+
+**3. What happens when Redis sends 104 before 101–103?**
+
+- **Beginner.** Look up the missing balls in the scorebook before showing 104. Later copies of those balls are already covered.
+- **Senior.** PostgreSQL verifies 104 and supplies the ordered prefix. The gateway retains a bounded shared buffer of live frames. If 104 has been evicted by the time the writer reaches it, a keyset query still returns the original. Equal in-flight pages are shared across spectators.
+
+**4. What if Redis misses the last ball?**
+
+- **Beginner.** No later ball can reveal the gap. Each gateway checks the saved score for each active match.
+- **Senior.** Pub/Sub has no offline queue. The outbox retries publication but cannot prove subscriber receipt. On Redis recovery and on an idle two-second timer, the gateway compares the PostgreSQL head against its verified target. This also recovers commits during a worker restart. Timer scheduling and outages can extend recovery.
+
+**5. How can a small send queue handle 5,000 deliveries?**
+
+- **Beginner.** Read one page, pause when the socket backs up and continue when it drains. The queue only needs room for the current writes.
+- **Senior.** The composite index seeks past the last sequence. Read at most 128 rows, release the database connection and validate continuity. Pause above 32 KiB, yield every 32 frames and retain the 64 KiB hard cap. For H missed balls, sending takes O(H) work with bounded page memory. Live writes still cost O(F) for F fans.
+
+**6. How do failures stay visible?**
+
+- **Beginner.** A missing page stops the affected fan. The fan can reconnect from the last processed ball. Other viewers can keep watching.
+- **Senior.** Replay failures close with 1013. A shared lookup failure or notification queue overflow affects the room. A busy upgrade can get HTTP 503. Cancellation stops future page reads, while in-flight queries finish or time out. Shutdown waits for writers. Show the PostgreSQL lock test and the test with a deliberately absent row.
+
+**7. What happens if 100,000 fans reconnect together?**
+
+- **Beginner.** The gateway has limited places for new handshakes and catch-up work. Clients should spread retries over time.
+- **Senior.** A single gateway will hit its admission limits early. Multiple gateways help distribute sockets but can multiply database traffic. This version allows 1,024 pending handshakes, 64 active replay writers and four simultaneous replay queries per gateway. A match-wide gap requiring many writers can cause 1013 for excess spectators. Test TLS, database contention, outbound bandwidth, memory and event-loop delay before raising limits. Client backoff with jitter belongs to later frontend work.
+
+### Local replay measurements · 25 December 2026
+
+Run `npm run test:gateway -- --no-file-parallelism` with the local database and Redis running. Each size used two Node WebSocket clients on a single Fastify listener. An isolated schema contained engine-generated fixtures, and one real publication warmed the publisher before timing. The reconnecting fan requested `since=0`. Its first decoded frame triggered a new delivery through `advance()` and a direct `publishNext()` outbox attempt. This excludes background worker scheduling. Another delivery after catch-up supplied the control.
+
+| Expected | Received | Missing | Duplicates | Out of order | First | Last historical | Next live | Existing fan | Control |
+| -------: | -------: | ------: | ---------: | -----------: | ----: | --------------: | --------: | -----------: | ------: |
+|       10 |       10 |       0 |          0 |            0 |   5.6 |             5.7 |      29.2 |         23.5 |    20.9 |
+|      100 |      100 |       0 |          0 |            0 |   7.5 |             9.2 |      31.0 |         23.3 |    16.1 |
+|    1,000 |    1,000 |       0 |          0 |            0 |   9.1 |            58.5 |      58.5 |         18.2 |    22.3 |
+|    5,000 |    5,000 |       0 |          0 |            0 |   7.4 |           210.7 |     210.7 |         29.7 |    20.5 |
+
+All times are milliseconds. The first three timers start before opening the replay socket and stop after parsing the indicated message. Next live includes waiting for the generated ball. Equal rounded times indicate adjacent receipts. Existing fan and control start immediately before the respective `advance()` calls. In the two larger cases, the existing fan received the new delivery before catch-up completed. The smaller replays finished first. Each row is a single local observation. Differences from the control cannot establish a general performance penalty.
+
+Separately, the ordinary live test used the background worker, ten local clients and two gateway listeners in one process. All 100 expected messages arrived with no missing, duplicate or out-of-order deliveries. Median latency was 81.3 ms, p95 110.6 ms and maximum 123.3 ms. The independent two-process test also moved a spectator from one server to the other and verified replay there. No timing claim applies to that test or to production.
 
 ## Resume in the VS Code extension
 

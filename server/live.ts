@@ -4,23 +4,7 @@ import type { Pool, QueryResultRow } from 'pg';
 import { WebSocket } from 'ws';
 import type { Ball } from '../shared/cricket.ts';
 import { createSubscriber } from './redis.ts';
-
-type Fan = { socket: WebSocket; cursor: number; alive: boolean };
-
-const maxBufferedBytes = 64 * 1024;
-
-function sendFrame(socket: WebSocket, text: string, bytes: number) {
-  if (socket.readyState !== WebSocket.OPEN) return false;
-  // Include space for a server frame header. Never queue a slow fan's backlog in JS.
-  if (socket.bufferedAmount + bytes + 10 > maxBufferedBytes) {
-    socket.terminate();
-    return false;
-  }
-  socket.send(text, (error) => {
-    if (error) socket.terminate();
-  });
-  return true;
-}
+import { Fan, MatchHistory, maxBufferedBytes, type ReplayBudget } from './replay.ts';
 
 async function eachFan(fans: Set<Fan>, visit: (fan: Fan) => void) {
   let count = 0;
@@ -35,6 +19,9 @@ async function eachFan(fans: Set<Fan>, visit: (fan: Fan) => void) {
 export class LiveMatch {
   readonly fans = new Set<Fan>();
   readonly ready: Promise<boolean>;
+  readonly connecting = new Set<{ through: number }>();
+  private readonly history: MatchHistory;
+  private reconcileTimer?: NodeJS.Timeout;
   pending = 0;
   private subscriber?: ReturnType<typeof createSubscriber>;
   private closed = false;
@@ -49,7 +36,10 @@ export class LiveMatch {
     private readonly id: string,
     private readonly log: FastifyBaseLogger,
     channel: string,
+    budget: ReplayBudget,
+    private readonly reconcileMs = 2000,
   ) {
+    this.history = new MatchHistory(pool, id, budget);
     // Bound initial setup even if Redis accepts TCP but never replies. New
     // arrivals must not keep an unresolved shared handshake alive indefinitely.
     this.setupTimer = setTimeout(() => this.dispose(), 4000);
@@ -97,18 +87,26 @@ export class LiveMatch {
       }
     });
     // node-redis restores registered subscriptions before emitting ready again.
+    if (this.closed) return false;
     subscriber.on('ready', () => this.enqueue('reconcile'));
+    // A lost final notification has no successor to expose the gap.
+    this.reconcileTimer = setInterval(() => {
+      if (this.fans.size && !this.queued) this.enqueue('reconcile');
+    }, this.reconcileMs);
     return true;
   }
 
   // Collapse concurrent handshakes into one sequence read after SUBSCRIBE.
-  async boundary() {
+  async boundary(cursor = 0): Promise<number> {
     if (!this.available) throw Error('Subscriber unavailable');
+    const shared = Boolean(this.headRead);
     this.headRead ??= this.readHead().finally(() => {
       this.headRead = undefined;
     });
     const head = await this.headRead;
     if (!this.available) throw Error('Subscriber unavailable');
+    // Another handshake's SQL snapshot may predate this client's last ball.
+    if (shared && cursor > Math.max(head, this.latest)) return this.boundary();
     return Math.max(head, this.latest);
   }
 
@@ -122,14 +120,16 @@ export class LiveMatch {
     return seq;
   }
 
-  private gap(fan: Fan, through: number) {
-    if (through <= fan.cursor) return;
-    const text = JSON.stringify({ type: 'gap', matchId: this.id, since: fan.cursor, through });
-    if (sendFrame(fan.socket, text, Buffer.byteLength(text))) fan.cursor = through;
+  private async notify(through: number, ball?: Ball) {
+    if (this.closed || through <= this.latest) return;
+    const frame = ball && this.history.remember(ball, through);
+    this.latest = through;
+    for (const ticket of this.connecting) ticket.through = Math.max(ticket.through, through);
+    await eachFan(this.fans, (fan) => fan.offer(through, frame));
   }
 
-  join(socket: WebSocket, since: number, head: number, release: () => void) {
-    const fan = { socket, cursor: since, alive: true };
+  join(socket: WebSocket, since: number, head: number, buffered: number, release: () => void) {
+    const fan = new Fan(socket, since, this.history, this.log);
     // Only an empty room can skip notifications covered by this handshake.
     // Existing fans may still need a committed ball waiting in the outbox.
     if (!this.fans.size) this.latest = Math.max(head, this.latest);
@@ -143,8 +143,8 @@ export class LiveMatch {
       this.fans.delete(fan);
       release();
     });
-    // An update may have started fan-out while this handshake was awaiting SQL.
-    this.gap(fan, Math.max(head, this.latest));
+    fan.offer(head);
+    fan.offer(Math.max(buffered, this.latest));
   }
 
   private enqueue(item: number | 'reconcile') {
@@ -160,8 +160,9 @@ export class LiveMatch {
         if (item === 'reconcile') {
           const head = await this.readHead();
           if (this.closed) return;
-          this.latest = Math.max(this.latest, head);
-          await eachFan(this.fans, (fan) => this.gap(fan, head));
+          // The common lost-final-ball case needs just one shared broadcast.
+          if (head === this.latest + 1) await this.broadcast(head);
+          else await this.notify(head);
         } else if (item > this.latest) {
           await this.broadcast(item);
         }
@@ -185,14 +186,7 @@ export class LiveMatch {
     if (!ball && seq > (await this.readHead())) return;
     if (!ball || ball.type !== 'ball' || ball.seq !== seq)
       throw Error('Invalid committed delivery');
-    this.latest = seq;
-    const text = JSON.stringify({ ...ball, matchId: this.id });
-    const bytes = Buffer.byteLength(text);
-    await eachFan(this.fans, (fan) => {
-      if (fan.cursor >= seq) return;
-      this.gap(fan, seq - 1);
-      if (sendFrame(fan.socket, text, bytes)) fan.cursor = seq;
-    });
+    await this.notify(seq, ball);
   }
 
   heartbeat() {
@@ -215,6 +209,7 @@ export class LiveMatch {
 
   dispose() {
     clearTimeout(this.setupTimer);
+    clearInterval(this.reconcileTimer);
     this.closed = true;
     this.subscriber?.destroy();
     this.subscriber = undefined;

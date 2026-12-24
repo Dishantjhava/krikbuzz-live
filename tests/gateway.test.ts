@@ -1,105 +1,34 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createConnection, createServer, type Socket } from 'node:net';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { WebSocket, type ClientOptions } from 'ws';
-import { createApi } from '../server/api.ts';
+import { expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
+import { Fan } from '../server/replay.ts';
 import { localConfig } from '../server/database.ts';
-import { installGateway } from '../server/gateway.ts';
 import { LiveMatch } from '../server/live.ts';
 import { advance } from '../server/matches.ts';
-import { publishNext, startOutbox } from '../server/outbox.ts';
-import { redisPublisher } from '../server/publication.ts';
+import { startOutbox } from '../server/outbox.ts';
 import * as redis from '../server/redis.ts';
-import type { Ball } from '../shared/cricket.ts';
-import { testDatabase } from './db.ts';
+import {
+  db,
+  prefix,
+  channel,
+  probe,
+  cleanup,
+  path,
+  log,
+  publisher,
+  listen,
+  connect,
+  generate,
+  publish,
+  subscribers,
+  isBallRead,
+  isReplayRead,
+  lockBalls,
+} from './gateway-fixture.ts';
 
-type Frame =
-  (Ball & { matchId: string }) | { type: 'gap'; matchId: string; since: number; through: number };
-const log = { warn: vi.fn(), error: vi.fn() };
-let db: Awaited<ReturnType<typeof testDatabase>>;
-let prefix: string;
-let channel: string;
-let probe: ReturnType<typeof redis.createRedisClient>;
-let publisher: ReturnType<typeof redisPublisher>;
-const cleanup: Array<() => Promise<void>> = [];
-const clients: WebSocket[] = [];
-const path = '/ws?matchId=demo&since=0';
-
-beforeEach(async () => {
-  db = await testDatabase();
-  prefix = 'test:' + db.schema;
-  channel = prefix + ':demo';
-  publisher = redisPublisher(log.warn, prefix);
-  probe = redis.createRedisClient(log.error);
-  await probe.connect();
-});
-
-afterEach(async () => {
-  for (const socket of clients.splice(0)) socket.terminate();
-  for (const close of cleanup.splice(0).reverse()) await close();
-  vi.restoreAllMocks();
-  publisher.close();
-  try {
-    await probe.del('krikbuzz:last:' + channel);
-  } finally {
-    probe.destroy();
-    await db.close();
-  }
-});
-
-async function listen(heartbeatMs?: number) {
-  const app = await createApi(db.pool, randomUUID());
-  installGateway(app, db.pool, { prefix, heartbeatMs, origins: 'https://fans.example' });
-  const base = await app.listen({ host: '127.0.0.1', port: 0 });
-  cleanup.push(() => app.close());
-  return { app, url: base.replace('http:', 'ws:') };
-}
-
-async function connect(
-  url: string,
-  route = path,
-  options: ClientOptions = {},
-  record?: (frame: Frame) => void,
-) {
-  const socket = new WebSocket(url + route, { handshakeTimeout: 6000, ...options });
-  clients.push(socket);
-  const frames: Frame[] = [];
-  socket.on('message', (raw) => {
-    const frame: Frame = JSON.parse(raw.toString());
-    frames.push(frame);
-    record?.(frame);
-  });
-  await once(socket, 'open');
-  return { socket, frames };
-}
-
-async function generate() {
-  await db.pool.query('UPDATE matches SET next_due=now()');
-  const ball = await advance(db.pool);
-  expect(ball).toBeTruthy();
-  return { ...ball!, matchId: 'demo' };
-}
-
-async function publish() {
-  expect(await publishNext(db.pool, publisher.publish, log)).toBe(true);
-}
-
-async function subscribers() {
-  return ((await probe.sendCommand(['PUBSUB', 'NUMSUB', channel])) as [string, number])[1];
-}
-
-function isBallRead([sql]: readonly unknown[]) {
-  return (
-    typeof sql === 'object' &&
-    sql !== null &&
-    'text' in sql &&
-    String(sql.text).includes('SELECT event FROM balls')
-  );
-}
-
-// Pause the next handshake after its SQL boundary was captured, before registration.
+// Pause the next handshake after its SQL boundary was captured, while the spectator is buffering.
 function holdBoundary() {
   let release!: () => void;
   const wait = new Promise<void>((resolve) => {
@@ -115,16 +44,6 @@ function holdBoundary() {
     return captured;
   });
   return { release, captured: () => captured };
-}
-
-async function lockBalls() {
-  const lock = await db.pool.connect();
-  await lock.query('BEGIN');
-  await lock.query('LOCK TABLE balls IN ACCESS EXCLUSIVE MODE');
-  return async () => {
-    await lock.query('ROLLBACK');
-    lock.release();
-  };
 }
 
 it('accepts a public spectator and sends only the original committed ball fields plus matchId', async () => {
@@ -159,17 +78,15 @@ it('rejects unknown matches, malformed requests, unsafe or future cursors and di
   await vi.waitFor(async () => expect(await subscribers()).toBe(0));
 });
 
-it('announces a stale cursor explicitly and continues live without replaying history', async () => {
+it('replays one missed ball and skips its delayed publication before continuing live', async () => {
   const { url } = await listen();
-  await generate();
+  const missed = await generate();
   const fan = await connect(url);
   const reads = vi.spyOn(db.pool, 'query');
   await publish();
   const ball = await generate();
   await publish();
-  await vi.waitFor(() =>
-    expect(fan.frames).toEqual([{ type: 'gap', matchId: 'demo', since: 0, through: 1 }, ball]),
-  );
+  await vi.waitFor(() => expect(fan.frames).toEqual([missed, ball]));
   expect(reads.mock.calls.filter(isBallRead)).toHaveLength(1);
 });
 
@@ -180,10 +97,10 @@ it('keeps delayed notifications for an existing fan when a new fan sees a later 
   const later = await connect(url);
   await publish();
   await vi.waitFor(() => expect(first.frames).toEqual([ball]));
-  expect(later.frames).toEqual([{ type: 'gap', matchId: 'demo', since: 0, through: 1 }]);
+  await vi.waitFor(() => expect(later.frames).toEqual([ball]));
 });
 
-it('reports the exact gap for balls processed between the boundary and registration', async () => {
+it('recovers every ball processed between boundary capture and upgrade', async () => {
   const { url } = await listen();
   const existing = await connect(url);
   const held = holdBoundary();
@@ -199,12 +116,10 @@ it('reports the exact gap for balls processed between the boundary and registrat
     held.release();
   }
   const fan = await joining;
-  await vi.waitFor(() =>
-    expect(fan.frames).toEqual([{ type: 'gap', matchId: 'demo', since: 0, through: 2 }]),
-  );
+  await vi.waitFor(() => expect(fan.frames).toEqual(existing.frames));
   const third = await generate();
   await publish();
-  await vi.waitFor(() => expect(fan.frames[1]).toEqual(third));
+  await vi.waitFor(() => expect(fan.frames).toEqual([...existing.frames.slice(0, 2), third]));
 });
 
 it('interrupts a stalled final lookup without advancing any fan or waiting for another ball', async () => {
@@ -228,12 +143,10 @@ it('interrupts a stalled final lookup without advancing any fan or waiting for a
   }
   await vi.waitFor(async () => expect(await subscribers()).toBe(0));
   const retry = await connect(url);
-  await vi.waitFor(() =>
-    expect(retry.frames).toEqual([{ type: 'gap', matchId: 'demo', since: 0, through: 1 }]),
-  );
+  await vi.waitFor(() => expect(retry.frames).toEqual([ball]));
 }, 10000);
 
-it('closes an overloaded room, rejects a racing upgrade and exposes the committed range on reconnect', async () => {
+it('closes an overloaded room, rejects a racing upgrade and replays the committed range on reconnect', async () => {
   const { url } = await listen();
   const fan = await connect(url);
   const held = holdBoundary();
@@ -264,11 +177,13 @@ it('closes an overloaded room, rejects a racing upgrade and exposes the committe
     await unlock();
   }
   await joining;
+  expect(reads.mock.calls.filter(isReplayRead)).toHaveLength(0);
   const retry = await connect(url);
   await vi.waitFor(() =>
-    expect(retry.frames).toEqual([{ type: 'gap', matchId: 'demo', since: 0, through: 257 }]),
+    expect(retry.frames).toEqual(Array.from({ length: 257 }, (_, i) => ({ ...first, seq: i + 1 }))),
   );
   expect(reads.mock.calls.filter(isBallRead)).toHaveLength(1);
+  expect(reads.mock.calls.filter(isReplayRead)).toHaveLength(3);
   expect(await subscribers()).toBe(1);
 });
 
@@ -324,15 +239,13 @@ it('ignores invalid and uncommitted notifications and suppresses duplicate deliv
   await vi.waitFor(() => expect(fan.frames).toEqual([first, second]));
 });
 
-it('reports a live sequence gap instead of silently skipping a notification', async () => {
+it('fills a live gap before forwarding the successor', async () => {
   const { url } = await listen();
   const fan = await connect(url);
-  await generate();
+  const missing = await generate();
   const ball = await generate();
   await probe.publish(channel, JSON.stringify(ball));
-  await vi.waitFor(() =>
-    expect(fan.frames).toEqual([{ type: 'gap', matchId: 'demo', since: 0, through: 1 }, ball]),
-  );
+  await vi.waitFor(() => expect(fan.frames).toEqual([missing, ball]));
 });
 
 it('rejects spectator commands and oversized data without simulating a delivery', async () => {
@@ -389,7 +302,7 @@ it('rejects new upgrades when Redis is unavailable and releases the failed room'
   expect(await subscribers()).toBe(1);
 });
 
-it('restores the shared subscription and reports missed commits after a Redis disconnect', async () => {
+it('restores the shared subscription and recovers missed commits after a Redis disconnect', async () => {
   // Hold only this subscriber offline while the real outbox publishes through Redis.
   const target = new URL(probe.options.url!);
   const sockets = new Set<Socket>();
@@ -425,19 +338,45 @@ it('restores the shared subscription and reports missed commits after a Redis di
   online = false;
   for (const socket of sockets) socket.destroy();
   await vi.waitFor(async () => expect(await subscribers()).toBe(0), { interval: 10 });
-  await generate();
+  const missed = await generate();
   await publish();
   online = true;
-  await vi.waitFor(
-    () => expect(fan.frames).toEqual([{ type: 'gap', matchId: 'demo', since: 0, through: 1 }]),
-    { timeout: 4000 },
-  );
+  await vi.waitFor(() => expect(fan.frames).toEqual([missed]), { timeout: 4000 });
   expect(await subscribers()).toBe(1);
   const next = await generate();
   await publish();
   await vi.waitFor(() => expect(fan.frames[1]).toEqual(next));
+  // Repeat during the first write of a second spectator's replay.
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const original = Fan.prototype.writeReplay;
+  const writes = vi.spyOn(Fan.prototype, 'writeReplay').mockImplementationOnce(async function (
+    this: Fan,
+    frame,
+  ) {
+    await pause;
+    return original.call(this, frame);
+  });
+  const joining = await connect(url);
+  try {
+    await vi.waitFor(() => expect(writes).toHaveBeenCalled());
+    online = false;
+    for (const socket of sockets) socket.destroy();
+    await vi.waitFor(async () => expect(await subscribers()).toBe(0));
+    const third = await generate();
+    await publish();
+    online = true;
+    await vi.waitFor(() => expect(fan.frames).toEqual([missed, next, third]), { timeout: 4000 });
+    expect(joining.frames).toEqual([]);
+    release();
+    await vi.waitFor(() => expect(joining.frames).toEqual([missed, next, third]));
+  } finally {
+    release();
+  }
   expect(factory).toHaveBeenCalledTimes(1);
-});
+}, 12000);
 
 it('aborts pending handshakes and drains active work without leaking a subscription or heartbeat', async () => {
   const beats = vi.spyOn(LiveMatch.prototype, 'heartbeat');
@@ -532,6 +471,18 @@ it('shares the committed stream across two independent server processes', async 
     { timeout: 4000 },
   );
   await vi.waitFor(() => expect(fans[1]!.frames).toEqual(fans[0]!.frames));
+  // Move the first client to the second process with a nonzero applied cursor.
+  fans[0]!.socket.close();
+  await once(fans[0]!.socket, 'close');
+  await vi.waitFor(async () => expect(await subscribers()).toBe(1));
+  await db.pool.query('UPDATE matches SET next_due=now()');
+  await vi.waitFor(() => expect(fans[1]!.frames.length).toBeGreaterThanOrEqual(2), {
+    timeout: 4000,
+  });
+  const other = new URL(fans[1]!.socket.url);
+  const moved = await connect(other.origin, '/ws?matchId=demo&since=1');
+  await vi.waitFor(() => expect(moved.frames[0]).toEqual(fans[1]!.frames[1]));
+  expect(await subscribers()).toBe(1);
 }, 20000);
 
 it('measures generation to WebSocket receipt across two gateways', async () => {
