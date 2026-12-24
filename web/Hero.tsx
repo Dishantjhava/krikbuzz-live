@@ -15,14 +15,21 @@ import {
 } from '../shared/cricket.ts';
 
 export function Dot({ value }: { value?: Outcome }) {
-  return <span className={'dot v' + (value ?? 'empty')}>{value === 0 ? '•' : value}</span>;
+  return (
+    <span
+      aria-hidden={value === undefined}
+      aria-label={value === 0 ? 'Dot ball' : undefined}
+      className={'dot v' + (value ?? 'empty')}
+    >
+      {value === 0 ? '•' : value}
+    </span>
+  );
 }
 
 function Side({ match, team }: { match: Snapshot; team: Team }) {
   const i = match.innings.find((i) => i.team === team);
-  const active = current(match).team === team;
   return (
-    <div className={'side ' + (active ? 'active' : '')}>
+    <div className="side">
       <div className="team">
         <img src={team === 'IND' ? india : australia} alt="" />
         {teams[team].name}
@@ -54,7 +61,14 @@ function situation(m: Snapshot) {
     const margin = target - i.runs - 1;
     return margin ? 'India won by ' + margin + ' run' + (margin === 1 ? '' : 's') : 'Match tied';
   }
-  return 'Australia need ' + (target - i.runs) + ' from ' + (oversLimit * 6 - i.legal) + ' balls';
+  const remaining = oversLimit * 6 - i.legal;
+  return (
+    'Australia need ' +
+    (target - i.runs) +
+    ' from ' +
+    remaining +
+    (remaining === 1 ? ' ball' : ' balls')
+  );
 }
 
 export function Hero({ match, offline }: { match: Snapshot; offline: boolean }) {

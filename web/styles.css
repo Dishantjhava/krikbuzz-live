@@ -1139,3 +1139,24 @@ dialog p {
     font-size: 12px;
   }
 }
+
+/* Allow enough room for a three-digit total and ten wickets next to the overs. */
+@media (min-width: 731px) {
+  .side {
+    width: 250px;
+  }
+  .versus {
+    flex: none;
+  }
+}
+@media (min-width: 521px) and (max-width: 730px) {
+  .total {
+    flex-wrap: wrap;
+    gap: 0 9px;
+  }
+}
+@media (max-width: 380px) {
+  .total strong {
+    font-size: 45px;
+  }
+}

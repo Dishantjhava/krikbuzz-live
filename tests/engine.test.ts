@@ -57,3 +57,19 @@ describe('delivery accounting', () => {
     expect(deliver(m, 1, 'test').match).toMatchObject({ round: 2, seq: 21 });
   });
 });
+
+it('keeps player totals consistent across a long stream and stamps each round boundary', () => {
+  const cycle: Outcome[] = [4, 6, 'Wd', 1, 2, 'Nb', 'B', 0, 3, 'W', 0, 1, 1, 2, 2, 1, 1, 4];
+  let match = newMatch();
+  for (let n = 0; n < 1000; n++) {
+    const { match: next, ball } = deliver(match, cycle[n % cycle.length]!, 'test');
+    const i = current(next);
+    expect(ball.seq).toBe(n + 1);
+    expect(next.firstSeq).toBe(next.round === match.round ? match.firstSeq : ball.seq);
+    expect(i.batting.reduce((runs, b) => runs + b.runs, i.extras)).toBe(i.runs);
+    expect(i.bowling.reduce((wickets, b) => wickets + b.wickets, 0)).toBe(i.wickets);
+    expect(i.bowling.reduce((legal, b) => legal + b.legal, 0)).toBe(i.legal);
+    match = next;
+  }
+  expect(match.round).toBeGreaterThan(1);
+});
