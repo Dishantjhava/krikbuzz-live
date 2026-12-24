@@ -16,7 +16,8 @@
     "dev": "concurrently -k \"npm:api\" \"npm:web\"",
     "web": "vite",
     "build": "npm run typecheck && vite build",
-    "start": "tsx server/main.ts --serve"
+    "start": "tsx server/main.ts --serve",
+    "test:browser": "npm run build && playwright test"
   },
   "dependencies": {
     "@fastify/jwt": "^10.2.10",
