@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:redis": "vitest run tests/redis.test.ts",
+    "test:outbox": "vitest run tests/outbox.test.ts --reporter=verbose",
     "format": "prettier --write .",
     "api": "tsx watch server/main.ts",
     "grant-admin": "tsx server/grant-admin.ts",

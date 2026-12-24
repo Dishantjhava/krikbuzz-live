@@ -1,4 +1,4 @@
-# Dishant’s Day 1 walkthrough
+# Dishant’s Krikbuzz Live walkthrough
 
 ## Open with one real delivery
 
@@ -65,7 +65,25 @@ In the local Day 1 run the server restarted after sequence 165. The next saved b
 1. Run `docker compose ps` and `docker compose exec redis redis-cli ping`. Explain that `PONG` proves Redis responds inside its container.
 2. Run `npm run test:redis`. Open `tests/redis.test.ts` and show how two Node connections exchange a probe over the mapped host port. The subscriber waits for Redis to confirm the subscription before the publisher sends anything.
 3. Show the second test. A temporary TCP endpoint drops the connection so the test can verify failure handling without disturbing the running Redis service.
-4. Explain why losing a notification matters. If a gateway misses sequence 83, the saved ball in PostgreSQL will allow replay. This milestone tests connectivity only. Match updates still use HTTP polling.
+4. Explain why losing a notification matters. If a gateway misses sequence 83, the saved ball in PostgreSQL will allow replay. Match updates in the browser still use HTTP polling.
+
+## Day 2, Milestone 2 · Follow ball 83 through a failure
+
+Run `npm run dev`, subscribe with `docker compose exec redis redis-cli SUBSCRIBE match:demo` and compare an incoming sequence with the outbox query in the README. Use `npm run test:outbox` for repeatable fault demonstrations. The numbers below illustrate the algorithm.
+
+**Why save a reminder?** If the process dies after saving 83, the next worker still knows what to announce. Show the trigger in `002_delivery_outbox.sql` and the transaction in `advance()`. A second database connection sees neither the reminder nor the ball before commit. Show the forced rollback test.
+
+**Why does 84 wait?** Open `claim()` in `server/outbox.ts`. First choose the oldest pending sequence for each match. Then check when it is due. The UUID lease lets other workers process other matches while the database releases its row lock. A five-second expiry lets another process recover a crashed attempt.
+
+**What if Redis goes offline?** The scoreboard keeps advancing. The worker records a retry time, using increasing delays and randomness to spread retries. After five fast retries it probes every 15–30 seconds. That reduces outage traffic but can delay the first recovery attempt by almost 30 seconds after Redis returns. Catching up takes additional time. Show the same-worker reconnection test and the separate server restart test.
+
+**Can 83 arrive twice?** Yes. In the failed acknowledgement test, Redis accepts 83 before PostgreSQL can mark it published. The test forces the lease to expire and observes the equivalent of 83, 83, 84. Show the Redis script in `server/publication.ts`. If Redis remembers 84 but PostgreSQL still needs 83, the worker checks its live claim and verifies that Redis has not changed before actually sending 83. A late worker that lost ownership cannot perform this repair.
+
+**How will a fan catch up?** A subscriber that disconnected at 82 can miss 83 entirely. A future gateway will buffer incoming messages while it replays committed balls after 82, then drain that buffer in order. Deduplicate by match and sequence. A successful publication only confirms that Redis accepted the command.
+
+### Local measurement
+
+In the 25 December 2026 full test run, two independent server processes shared an isolated schema and delivered sequences 1–12 in order to one Redis subscriber. A separate single-worker test forced 20 successive deliveries due, waiting for receipt between each. It used the same process's monotonic clock immediately before `advance()` and inside the subscriber callback. Median 73.9 ms, nearest-rank p95 106.1 ms, maximum 197.6 ms. This includes scoring, database work, worker scheduling and Redis. It excludes WebSockets, internet traffic and browser rendering. A 50-fan test is still needed.
 
 ## Resume in the VS Code extension
 

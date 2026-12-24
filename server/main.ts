@@ -4,6 +4,8 @@ import { Pool } from 'pg';
 import { createApi } from './api.ts';
 import { localConfig, migrate } from './database.ts';
 import { startSimulator } from './matches.ts';
+import { startOutbox } from './outbox.ts';
+import { redisPublisher } from './publication.ts';
 
 const { url, secret } = localConfig();
 const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000 });
@@ -19,11 +21,21 @@ const address = await app.listen({
   port: Number(process.env.PORT ?? (serve ? 3000 : 3100)),
 });
 console.log('Krikbuzz Live listening on ' + address);
-const stop = startSimulator(pool, (error) => app.log.error(error));
+const publisher = redisPublisher((error) => {
+  app.log.warn({ reason: error.name }, 'Redis connection error');
+}, process.env.REDIS_CHANNEL_PREFIX);
+const stopOutbox = startOutbox(pool, publisher.publish, app.log);
+const stopSimulator = startSimulator(pool, (error) => app.log.error(error));
+let closing = false;
 async function shutdown() {
-  stop();
-  await app.close();
-  await pool.end();
+  if (closing) return;
+  closing = true;
+  try {
+    await Promise.all([stopSimulator(), stopOutbox(), app.close()]);
+  } finally {
+    publisher.close();
+    await pool.end();
+  }
 }
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);

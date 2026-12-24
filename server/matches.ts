@@ -58,12 +58,16 @@ export function startSimulator(pool: Pool, onError: (error: unknown) => void) {
     } catch (error) {
       onError(error);
     } finally {
-      if (!stopped) timer = setTimeout(check, 150);
+      if (!stopped)
+        timer = setTimeout(() => {
+          active = check();
+        }, 150);
     }
   }
-  void check();
-  return () => {
+  let active = check();
+  return async () => {
     stopped = true;
     clearTimeout(timer);
+    await active;
   };
 }

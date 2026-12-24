@@ -7,7 +7,7 @@ function redisUrl() {
   return process.env.REDIS_URL || 'redis://127.0.0.1:56379';
 }
 
-// Short-lived infrastructure checks should fail promptly if Redis is unavailable.
+// The outbox owns the retry schedule. Never replay offline commands behind its back.
 export function createRedisClient(onError: (error: Error) => void, url = redisUrl()) {
   const client = createClient({
     url,

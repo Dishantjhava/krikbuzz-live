@@ -10,6 +10,7 @@ export async function testDatabase() {
   await pool.query('CREATE SCHEMA ' + schema);
   await migrate(pool);
   return {
+    schema,
     pool,
     async close() {
       await pool.query('DROP SCHEMA ' + schema + ' CASCADE');
