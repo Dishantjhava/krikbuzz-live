@@ -7,6 +7,7 @@ import { localConfig, migrate } from './database.ts';
 import { startSimulator } from './matches.ts';
 import { startOutbox } from './outbox.ts';
 import { redisPublisher } from './publication.ts';
+import { startSettlement } from './settlement.ts';
 
 const { url, secret } = localConfig();
 const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000 });
@@ -27,13 +28,14 @@ const publisher = redisPublisher((error) => {
   app.log.warn({ reason: error.name }, 'Redis connection error');
 }, process.env.REDIS_CHANNEL_PREFIX);
 const stopOutbox = startOutbox(pool, publisher.publish, app.log);
+const stopSettlement = startSettlement(pool, (message) => app.log.warn(message));
 const stopSimulator = startSimulator(pool, (error) => app.log.error(error));
 let closing = false;
 async function shutdown() {
   if (closing) return;
   closing = true;
   try {
-    await Promise.all([stopSimulator(), stopOutbox(), app.close()]);
+    await Promise.all([stopSimulator(), stopOutbox(), stopSettlement(), app.close()]);
   } finally {
     publisher.close();
     await pool.end();

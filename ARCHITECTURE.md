@@ -264,3 +264,9 @@ The server issues an eight-hour signed token containing the user ID. The browser
 The simulator uses one-run wides, no-balls or byes, regular batting outcomes and bowled dismissals. A free hit prevents a bowled dismissal. Five bowlers rotate. There are no run-outs, injury substitutions, rain rules or super overs. India always bats first. This is a controlled simulation for testing.
 
 The original one-second HTTP timer has been removed. At 100,000 fans, initial requests, reconnects and fan-out still need separate capacity planning.
+
+## Day 3, Milestone 2 · One result per prediction
+
+Saving the last delivery creates one durable job. The scorer never loops over fans. The new snapshot trigger runs after window maintenance and recognizes a legal sixth ball, ten wickets or a winning chase, including a penalty run. Migration 004 groups existing locked windows by identity and checks the final event against the current head. Only finished overs are queued.
+
+Every worker checks for a due job every 250 ms when idle. A short transaction uses FOR UPDATE SKIP LOCKED, verifies the contiguous sequence range and sums recorded team runs once. A set-based insert scans up to 256 frozen predictions in UUID order. Its primary key matches the prediction. Each page commits its cursor together with the awards. A short or empty page finishes the job. A failed page rolls back to a savepoint and defers the job five seconds. A process crash releases its lock and rolls back any uncommitted work. A database outage triggers a one-second retry. Shutdown drains the current page. No Redis lease or per-fan external calls are needed.

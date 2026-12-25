@@ -268,3 +268,14 @@ Follow the [lock diagram](ARCHITECTURE.md#day-3-milestone-1--prediction-admissio
 Open this project folder, select the local workspace in Codex and begin a new conversation with the following prompt.
 
 > Read README.md, ARCHITECTURE.md, WALKTHROUGH.md and git log. Explain Day 1 to me using a single delivery and ask me to predict what happens on a wide. Before changing anything, summarize which Round 2 features remain. For Day 2, preserve the existing HTTP contracts and increasing sequence across demo rounds. Explain each change, add a test and make a meaningful commit after verification.
+
+## Day 3, Milestone 2 · Explain settlement
+
+1. **How do we calculate the total?** Sum each stored team-runs field from the first delivery through the finishing sequence, checking the match, round, innings, over and count.
+2. **What about extras and partial overs?** Runs already include penalties and byes. Settle a started over on innings completion and leave never-started picks void.
+3. **What is idempotency?** Running the same work again leaves the same awards.
+4. **Why no double points?** A unique prediction identity permits one award, including an explicit zero for an incorrect pick.
+5. **What if a worker crashes?** PostgreSQL rolls back its unfinished page. Another worker resumes from the last committed cursor.
+6. **How do servers coordinate?** A row lock protects each job. Other workers skip it and can settle another over.
+7. **Why asynchronous work?** Scoring thousands of fans inside the delivery transaction would delay the next ball and publication.
+8. **Why PostgreSQL?** It durably stores deliveries, predictions, job progress and award history together. Redis notifications can be missed.

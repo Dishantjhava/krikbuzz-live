@@ -81,3 +81,7 @@ An outbox fixture imported a score before its history. Codex adjusted initializa
 The complete Vitest run passed 84 tests, and TypeScript and the production build passed. One browser fixture teardown timed out during the corrupted-score test. Three unchanged repetitions and the full seven-test Playwright rerun passed. The cause was not reproduced. Tests used isolated schemas and left the Day 2 benchmark files unchanged.
 
 Dishant verified migration 003, window behaviour, round isolation, the deliberate rollback and all 14 tests locally. His two-process check recorded 20 accepted and ten duplicate responses in 168.72 ms. He authorized separate local commits for Milestones 1–4 and reserved push approval.
+
+## Day 3, Milestone 2 · Settlement
+
+Dishant authorized sequential local commits. Codex added the durable over queue, 256-pick worker, award history, startup recovery and isolated tests. The tests cover the scoring matrix, extras, final and interrupted overs, upgrade, concurrency, forced failure and replaying a completed job. No Day 2 benchmark was regenerated.

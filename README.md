@@ -167,3 +167,7 @@ Invalid fields or guards return 400, missing or invalid authentication 401, and 
 Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Day 3 adds authenticated prediction storage and locking. Prediction UI, settlement, points, leaderboard, moderated chat, AI commentary, Ask, innings highlights, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
 
 Codex assisted with planning, code, tests, documentation and debugging. OpenAI image generation supplied the illustrative stadium background. The match centre uses local fonts via Fontsource and flags from flag-icons. All displayed delivery descriptions are deterministic labels. No runtime LLM, API key or paid model call is involved in Day 1.
+
+## Day 3, Milestone 2 · Automatic settlement
+
+Startup applies `004_settlement.sql` and starts a worker per API process. Run `npm test -- tests/settlement.test.ts` with PostgreSQL running. Correct picks earn 10 points, neighbours earn 3 and opposite buckets earn 0. A started over cut short by an innings finish counts. A void pick has no award.
