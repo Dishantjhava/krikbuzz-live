@@ -6,6 +6,7 @@ import { startOutbox } from '../../server/outbox.ts';
 import { redisPublisher } from '../../server/publication.ts';
 import { measure } from './metrics.ts';
 import { Fan } from '../../server/replay.ts';
+import { startSettlement } from '../../server/settlement.ts';
 
 const schema = process.env.LOAD_SCHEMA ?? '';
 if (!process.send || !/^test_[a-f0-9]{32}$/.test(schema)) throw Error('Missing isolated schema');
@@ -20,6 +21,7 @@ installGateway(app, pool, { prefix });
 const address = await app.listen({ host: '127.0.0.1', port: 0 });
 const publisher = redisPublisher(() => {}, prefix, process.env.LOAD_PUBLISH_URL);
 const stopOutbox = startOutbox(pool, publisher.publish, app.log);
+const stopSettlement = startSettlement(pool, (message) => app.log.warn(message));
 const stopSimulator =
   process.env.LOAD_MODE === 'live'
     ? startSimulator(pool, () => {
@@ -62,7 +64,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   clearInterval(timer);
-  await Promise.all([stopOutbox(), stopSimulator(), app.close()]);
+  await Promise.all([stopOutbox(), stopSettlement(), stopSimulator(), app.close()]);
   publisher.close();
   await pool.end();
   if (process.connected) process.disconnect();

@@ -85,3 +85,7 @@ Dishant verified migration 003, window behaviour, round isolation, the deliberat
 ## Day 3, Milestone 2 · Settlement
 
 Dishant authorized sequential local commits. Codex added the durable over queue, 256-pick worker, award history, startup recovery and isolated tests. The tests cover the scoring matrix, extras, final and interrupted overs, upgrade, concurrency, forced failure and replaying a completed job. No Day 2 benchmark was regenerated.
+
+## Day 3, Milestone 3 · Standings
+
+Codex derived versioned rankings from completed awards, added the public HTTP route and opted-in shared WebSocket feed, and extended the isolated worker to run settlement. The mixed scenario uses two independent processes, real signup, four socket streams, deterministic deliveries, retry, replay, process restart and missed notifications.

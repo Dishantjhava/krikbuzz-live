@@ -279,3 +279,13 @@ Open this project folder, select the local workspace in Codex and begin a new co
 6. **How do servers coordinate?** A row lock protects each job. Other workers skip it and can settle another over.
 7. **Why asynchronous work?** Scoring thousands of fans inside the delivery transaction would delay the next ball and publication.
 8. **Why PostgreSQL?** It durably stores deliveries, predictions, job progress and award history together. Redis notifications can be missed.
+
+## Day 3, Milestone 3 · Show the public board
+
+9. **How are ties scored?** SQL RANK gives equal totals the same rank and skips the next place. A private UUID stabilizes display order.
+10. **How do gateways agree?** Each checks the same committed settlement revision and broadcasts a bounded public snapshot to v2 sockets.
+11. **What if Redis misses an event?** A shared database probe catches even the final change. The mixed test holds back outbox publication for an over.
+12. **How does an offline fan recover?** Reconnect for a fresh public board and fetch authenticated state from the database.
+13. **How are stale updates rejected?** Compare the round and completed-over count in that order. Keep those numbers independent of the ball cursor.
+14. **What about ordinary WebSockets?** Extra data requires v2 opt-in. The compatibility test observes plain, v1 and v2 sockets together.
+15. **What breaks at 100,000 fans?** Database writes, ranking sorts, private reads and network fan-out need separate measurements. One public board per gateway limits duplicate work.

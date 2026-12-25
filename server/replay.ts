@@ -119,7 +119,11 @@ export class Fan {
   // Only browsers opting into this protocol receive control frames. Plain
   // competition clients continue to receive the original ball stream.
   status() {
-    if (this.socket.protocol !== 'krikbuzz.v1' || this.socket.readyState !== WebSocket.OPEN) return;
+    if (
+      !['krikbuzz.v1', 'krikbuzz.v2'].includes(this.socket.protocol) ||
+      this.socket.readyState !== WebSocket.OPEN
+    )
+      return;
     const type = this.phase === 'LIVE' ? 'synced' : 'catchingUp';
     const text = JSON.stringify({ type, matchId: this.history.id, seq: this.cursor });
     if (this.socket.bufferedAmount + Buffer.byteLength(text) + 10 > maxBufferedBytes) {

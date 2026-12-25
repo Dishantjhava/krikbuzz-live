@@ -4,6 +4,7 @@ import type { Pool, QueryResultRow } from 'pg';
 import { WebSocket } from 'ws';
 import type { Ball } from '../shared/cricket.ts';
 import { createSubscriber } from './redis.ts';
+import { BoardFeed } from './board-feed.ts';
 import { Fan, MatchHistory, maxBufferedBytes, type ReplayBudget } from './replay.ts';
 
 async function eachFan(fans: Set<Fan>, visit: (fan: Fan) => void) {
@@ -21,6 +22,7 @@ export class LiveMatch {
   readonly ready: Promise<boolean>;
   readonly connecting = new Set<{ through: number }>();
   private readonly history: MatchHistory;
+  private readonly board: BoardFeed;
   private reconcileTimer?: NodeJS.Timeout;
   pending = 0;
   private subscriber?: ReturnType<typeof createSubscriber>;
@@ -40,6 +42,9 @@ export class LiveMatch {
     private readonly reconcileMs = 2000,
   ) {
     this.history = new MatchHistory(pool, id, budget);
+    this.board = new BoardFeed(pool, id, () =>
+      log.warn({ matchId: id }, 'Standings refresh deferred'),
+    );
     // Bound initial setup even if Redis accepts TCP but never replies. New
     // arrivals must not keep an unresolved shared handshake alive indefinitely.
     this.setupTimer = setTimeout(() => this.dispose(), 4000);
@@ -88,7 +93,10 @@ export class LiveMatch {
     });
     // node-redis restores registered subscriptions before emitting ready again.
     if (this.closed) return false;
-    subscriber.on('ready', () => this.enqueue('reconcile'));
+    subscriber.on('ready', () => {
+      this.enqueue('reconcile');
+      this.board.check();
+    });
     // A lost final notification has no successor to expose the gap.
     this.reconcileTimer = setInterval(() => {
       if (this.fans.size && !this.queued) this.enqueue('reconcile');
@@ -126,6 +134,7 @@ export class LiveMatch {
     this.latest = through;
     for (const ticket of this.connecting) ticket.through = Math.max(ticket.through, through);
     await eachFan(this.fans, (fan) => fan.offer(through, frame));
+    this.board.check();
   }
 
   join(socket: WebSocket, since: number, head: number, buffered: number, release: () => void) {
@@ -146,6 +155,7 @@ export class LiveMatch {
     fan.offer(head);
     fan.offer(Math.max(buffered, this.latest));
     if (fan.phase === 'LIVE') fan.status();
+    this.board.join(socket);
   }
 
   private enqueue(item: number | 'reconcile') {
@@ -209,6 +219,7 @@ export class LiveMatch {
   }
 
   dispose() {
+    void this.board.close();
     clearTimeout(this.setupTimer);
     clearInterval(this.reconcileTimer);
     this.closed = true;
@@ -218,6 +229,6 @@ export class LiveMatch {
 
   async shutdown() {
     this.dispose();
-    await Promise.allSettled([this.ready, this.headRead, this.work]);
+    await Promise.allSettled([this.ready, this.headRead, this.work, this.board.close()]);
   }
 }

@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { installAuth } from './auth.ts';
 import { advance, after, snapshots } from './matches.ts';
 import { installPredictions } from './predictions.ts';
+import { installLeaderboard } from './leaderboard.ts';
 
 export async function createApi(pool: Pool, secret: string) {
   const app = Fastify({
@@ -15,6 +16,7 @@ export async function createApi(pool: Pool, secret: string) {
   await app.register(rateLimit, { global: false });
   await installAuth(app, pool);
   installPredictions(app, pool);
+  installLeaderboard(app, pool);
   app.get('/api/health', async () => ({ status: 'ok' }));
   app.get('/api/matches', async (_, reply) => {
     reply.header('cache-control', 'no-store');

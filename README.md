@@ -171,3 +171,9 @@ Codex assisted with planning, code, tests, documentation and debugging. OpenAI i
 ## Day 3, Milestone 2 · Automatic settlement
 
 Startup applies `004_settlement.sql` and starts a worker per API process. Run `npm test -- tests/settlement.test.ts` with PostgreSQL running. Correct picks earn 10 points, neighbours earn 3 and opposite buckets earn 0. A started over cut short by an innings finish counts. A void pick has no award.
+
+## Day 3, Milestone 3 · Standings
+
+`GET /api/matches/demo/leaderboard?limit=10&offset=0` returns the current round, version, entries, more and me. Limit defaults to 10 (1–50), offset defaults to zero. Send an optional Bearer token for your standing even outside that page. Empty boards return an empty array and null me. Rankings include both innings. Equal totals share rank, for example 1, 2, 2, 4. Restart pagination if round or version changes.
+
+WebSocket clients opting into `krikbuzz.v2` also receive a public top-ten `leaderboard` frame on join and revision changes. Plain clients receive only balls and `krikbuzz.v1` keeps its synchronization markers.
