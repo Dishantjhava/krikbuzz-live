@@ -246,6 +246,23 @@ Separately, the ordinary live test used the background worker, ten local clients
 - Compare the saved healthy, recovery and capacity reports against the documented commands and deadlines.
 - Keep the browser integration and load harness changes separate when approving the next two commits.
 
+## Day 3, Milestone 1 · Race the scorer
+
+Run `npm test -- tests/predictions.test.ts --reporter=verbose` with Docker services up. Open `tests/predictions.test.ts` and show the three blocked inserts. All three have reached the insert while the scorer waits. Release the barrier and point to two winners, one duplicate and the locked window. Then show the inverse test with COMMIT and ROLLBACK. The forced commit failure intentionally produces an API error log. The test checks a generic 500 response and zero stored picks.
+
+Follow the [lock diagram](ARCHITECTURE.md#day-3-milestone-1--prediction-admission). Explain the decision in everyday language first, then show the mechanism in SQL or TypeScript.
+
+1. **Why a unique constraint?** Two tabs can both see an empty slot. The composite primary key lets PostgreSQL arbitrate simultaneous inserts across every backend.
+2. **What is a race condition?** The answer changes depending on which operation runs first. A separate eligibility check followed by an unlocked insert would allow a delivery to commit in between.
+3. **What if two tabs pick different buckets?** One pick wins and cannot be replaced. The conflicting insert returns 409 with the stored receipt, scoped by the verified account.
+4. **Can a fan wait to see the first ball?** A visible ball already has a closed window. The snapshot trigger runs before commit, and WebSocket gateways verify committed history. A reply can arrive late even if admission won earlier.
+5. **Why does a wide count?** The fan has already learned part of the score. The stored event identifies the new over even when the legal count is unchanged.
+6. **Why include the round?** The demo repeats the same overs. Round and innings distinguish each occurrence, while delivery sequences continue increasing.
+7. **Why PostgreSQL over an in-memory flag?** A local flag disappears on restart. Window rows survive restarts and PostgreSQL coordinates shared admission locks with conflicting updates.
+8. **How do two servers agree?** Both use the same database. Show the real two-process HTTP test, including different buckets for one fan, a restart and the next WebSocket delivery.
+9. **What rolls back?** A failed prediction leaves the slot available. Failed scoring restores the prior snapshot and offer, removing the ball and its outbox entry together.
+10. **What happens at 100,000 simultaneous submissions?** Requests can queue for database connections, then contend on window locks, indexes and durable writes. Measure scoring delays and pool waits under realistic bursts before choosing capacity or rate limits.
+
 ## Resume in the VS Code extension
 
 Open this project folder, select the local workspace in Codex and begin a new conversation with the following prompt.

@@ -1,4 +1,51 @@
-# Krikbuzz Live architecture · Day 2
+# Krikbuzz Live architecture
+
+## Day 3, Milestone 1 · Prediction admission
+
+Fans share one deadline per over. Each authenticated account gets one permanent pick. The scorer closes the offer while saving the delivery, before any gateway can see it.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: offer next over or opener
+    Open --> Open: previous over continues or finishes
+    Open --> Locked: first recorded delivery of target
+    Open --> Void: innings ends before target starts
+    Locked --> [*]
+    Void --> [*]
+```
+
+**Persistence.** Migration 003 creates two tables. The window exists even with zero submissions, providing a row to lock and a durable outcome for unplayed overs. Its key is `(match_id, round_no, innings, over_no)`. Checks require a positive round, innings 1–2 and over 1–20. A partial unique index on the match for open rows both locates the offer and prevents two open offers. A terminal status requires a closing sequence referencing a real ball in the same match. An open row has no closing sequence.
+
+The predictions primary key appends `user_id` to the window key. Foreign keys require an existing window and account. The bucket check allows only the three competition values. PostgreSQL records insertion time with `clock_timestamp()`. The primary key serves both single-fan retries and per-over scans. A future settlement can use the same identity for an idempotent award, skip void windows and read history starting at the locked sequence. A lock alone says nothing about when an over finished. No points, results or speculative leaderboard indexes are stored.
+
+**Transitions.** The `AFTER INSERT OR UPDATE OF snapshot` trigger on matches reads the head ball by the existing match and sequence index. Sequence zero opens over 1. During play, the head over plus one is the only candidate. The sixth legal ball still belongs to the old over. Repeated illegal deliveries have the new over number even when the legal count has stayed unchanged. Over 20 has no successor in that innings. A finished innings immediately offers the next innings opener or the new round opener. An all-out or winning shot can void an unstarted offer. There is no artificial pause, so a fresh simulator can consume the first window before a fan connects.
+
+Keep the SQL finish tests (120 legal balls, ten wickets or exceeding the first score) aligned with `finished()` in `shared/cricket.ts`. The engine changes innings and rounds on the next delivery. The trigger anticipates that transition and leaves the stored scoreboard intact. All writers must save the ball before updating its snapshot in one transaction. A due-time-only update skips the trigger.
+
+**Upgrade.** The existing startup migration lock serializes installation. Migration 003 initializes just the eligible window per existing match with one indexed head lookup per nonempty match. It neither rewrites balls nor invents earlier predictions. Fresh database seeding fires the insert trigger. Startup reruns skip applied migrations and the existing demo insert conflicts harmlessly. A copied snapshot without matching history gets no offer until a consistent snapshot write. A missing or inconsistent head with an outstanding offer aborts the score update.
+
+```mermaid
+sequenceDiagram
+    participant F as Fan API
+    participant P as PostgreSQL
+    participant S as Simulator
+    F->>P: BEGIN and select open window FOR SHARE
+    S->>P: BEGIN, lock due match, insert ball and outbox
+    S->>P: Update snapshot, trigger waits to close window
+    F->>P: Check target, insert once, COMMIT
+    P-->>F: Commit confirmed, may return 201
+    P-->>S: Close old window and open eligible successor
+    S->>P: COMMIT all scoring changes
+    Note over F,S: If the simulator updates first, admission waits
+    F->>P: FOR SHARE rechecks open status after the wait
+    P-->>F: Committed closure rejects the old target
+```
+
+**Concurrency.** The order of the conflicting window locks decides eligibility. HTTP arrival, delivery timestamp and response order are irrelevant. Under PostgreSQL READ COMMITTED, a waiting locking read rechecks the updated row. If closure rolls back it may still admit the pick. A concurrent switch can conservatively reject a just-opened successor until a fresh request. Fans can share locks with each other. The simulator acquires the due match first using the unchanged `FOR UPDATE SKIP LOCKED` path. Admissions never lock the match, call Redis or wait on external services in the transaction. The prediction references the window directly, avoiding a reverse match lock.
+
+Two competing inserts use `ON CONFLICT DO NOTHING`. A subsequent statement can see the committed winner and returns only that account's receipt. A rollback leaves no pick. An ambiguous network failure requires a guarded retry. The API checks eligibility under lock. Direct privileged SQL writes bypass that application check and should be restricted.
+
+**Capacity.** Each valid request uses the existing account lookup, then a short pooled transaction. Scoring adds an indexed head read and window maintenance. The shared pool, hot row locks, unique index writes and transaction log can limit bursts. Long admissions can delay a delivery. Measure pool waits, lock waits and simulator cadence before adding admission limits or reserving scoring pool capacity. Day 2 latency measurements predate these changes.
 
 ## Milestones 5 and 6 · Browser and verification
 
@@ -207,6 +254,7 @@ An indexed match-and-sequence lookup makes replay straightforward. The small JSO
 | GET /api/auth/me                    | Resolves an existing bearer token to the current user and role.                                                    |
 | GET /api/matches                    | Returns matches with state and up to 48 recent events from the current round.                                      |
 | GET /api/matches/:id/balls?since=80 | Returns every stored event after 80 in ascending sequence order.                                                   |
+| POST /api/matches/:id/predictions   | Authenticated next-over pick. See the README for optional round guard, receipt and conflict handling.              |
 | POST /api/matches/:id/simulate      | An authenticated admin may request one due tick of the continuously running demo. If no tick is due, ball is null. |
 
 The server issues an eight-hour signed token containing the user ID. The browser keeps it in sessionStorage for reloads in the same tab. Signing out clears this tab’s copy. Immediate token revocation and hardened browser session handling are future work. A role change is effective on the next protected request because the role is read from PostgreSQL. Login and signup limits are per instance today.

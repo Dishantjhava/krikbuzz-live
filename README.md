@@ -121,6 +121,39 @@ npm run test:capacity
 
 The healthy test defaults to 100 balls if the count is omitted. The 200-ball run takes about nine minutes at normal simulator cadence. The recovery command injects controlled failures and the optional capacity run checks memory before proceeding. See [PERFORMANCE.md](PERFORMANCE.md) for local measurements, limits and the remaining deployed test.
 
+## Day 3, Milestone 1 · Submit a prediction
+
+Start the API normally. Startup applies `003_predictions.sql` once. To verify without running the development simulator, use `npm test -- tests/predictions.test.ts` with local PostgreSQL and Redis running. The tests use temporary schemas and loopback servers.
+
+While over 5 is in progress, an authenticated fan can pick the total runs for over 6. The offer stays open after ball six until the next over starts. Even a wide or no-ball starts it. The request body has exactly three fields. Use integers for innings (1–2) and over (1–20), and one of `0-5`, `6-10`, `11+` for the bucket.
+
+```http
+POST /api/matches/demo/predictions HTTP/1.1
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"innings":1,"over":6,"bucket":"6-10"}
+```
+
+Example HTTP 201 response with illustrative values
+
+```json
+{
+  "prediction": {
+    "matchId": "demo",
+    "round": 3,
+    "innings": 1,
+    "over": 6,
+    "bucket": "6-10",
+    "submittedAt": "2026-12-26T09:15:00.125Z"
+  }
+}
+```
+
+Send the optional header `X-Prediction-Round: 3` to require target round 3. Keep the original header on retry. A mismatch returns 409 `STALE_ROUND`. The server alone chooses the round. After a finished chase the next opener belongs to the following round, even before the scoreboard resets. Without the guard a delayed request can match an identical offer in a later round.
+
+Invalid fields or guards return 400, missing or invalid authentication 401, and unknown matches 404. A 409 `WINDOW_CLOSED` means the requested over is unavailable. A 409 `DUPLICATE_PREDICTION` includes your original `prediction` for that target round, even after locking while the round is still selected. Compare the receipt after a lost response. A different bucket cannot replace the winner. Refresh match state after a stale round or window conflict. The API offers no historical receipt lookup across rounds.
+
 ## Accounts and configuration
 
 - Use **Sign in → New here? Create account**. Choose any test name, an email like `fan@example.test` and a unique local password of 8–128 characters. No shared password or preconfigured admin is shipped.
@@ -131,6 +164,6 @@ The healthy test defaults to 100 balls if the count is omitted. The 200-ball run
 
 ## Feature status and AI usage
 
-Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
+Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Day 3 adds authenticated prediction storage and locking. Prediction UI, settlement, points, leaderboard, moderated chat, AI commentary, Ask, innings highlights, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
 
 Codex assisted with planning, code, tests, documentation and debugging. OpenAI image generation supplied the illustrative stadium background. The match centre uses local fonts via Fontsource and flags from flag-icons. All displayed delivery descriptions are deterministic labels. No runtime LLM, API key or paid model call is involved in Day 1.
