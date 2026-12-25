@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Check, Share2 } from 'lucide-react';
 import { useMatch } from './useMatch.ts';
@@ -52,7 +52,7 @@ function go(key: string) {
   window.location.hash = key;
 }
 function App() {
-  const { match, offline, retry } = useMatch();
+  const { match, status, recovered, retry } = useMatch();
   const [page, setPage] = useState(currentPage);
   useEffect(() => {
     function change() {
@@ -86,7 +86,7 @@ function App() {
       <main className="wrap">
         {match ? (
           <>
-            <Hero match={match} offline={offline} />
+            <Hero match={match} status={status} recovered={recovered} retry={retry} />
             {page === 'scorecard' ? (
               <FullScore match={match} />
             ) : page === 'deliveries' ? (
@@ -100,7 +100,7 @@ function App() {
           </>
         ) : (
           <div className="panel loading" role="status">
-            {offline ? (
+            {status === 'Offline' || status === 'Error' ? (
               <>
                 <h2>Match temporarily unavailable</h2>
                 <button className="primary" onClick={retry}>
@@ -119,4 +119,8 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

@@ -145,6 +145,7 @@ export class LiveMatch {
     });
     fan.offer(head);
     fan.offer(Math.max(buffered, this.latest));
+    if (fan.phase === 'LIVE') fan.status();
   }
 
   private enqueue(item: number | 'reconcile') {

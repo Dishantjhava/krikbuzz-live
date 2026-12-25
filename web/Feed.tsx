@@ -1,9 +1,31 @@
-import { useState, useEffect } from 'react';
+import { Component, createRef, useState, useEffect, type ReactNode } from 'react';
 import { ChevronDown, Radio, ArrowRight } from 'lucide-react';
 import type { Ball, Snapshot } from '../shared/cricket.ts';
 import { Dot } from './Hero.tsx';
 
 const filters = ['All deliveries', 'Boundaries', 'Wickets', 'Extras'];
+
+// Measure the visible row just before React prepends new deliveries.
+class ReadingList extends Component<{ children: ReactNode }> {
+  private list = createRef<HTMLOListElement>();
+  getSnapshotBeforeUpdate() {
+    const list = this.list.current;
+    if (!list || list.getBoundingClientRect().top >= 0) return null;
+    const row = Array.from(list.children).find((el) => el.getBoundingClientRect().bottom > 0);
+    return row && { row, top: row.getBoundingClientRect().top };
+  }
+  componentDidUpdate(
+    _props: unknown,
+    _state: unknown,
+    anchor?: { row: Element; top: number } | null,
+  ) {
+    if (anchor?.row.isConnected)
+      window.scrollBy(0, anchor.row.getBoundingClientRect().top - anchor.top);
+  }
+  render() {
+    return <ol ref={this.list}>{this.props.children}</ol>;
+  }
+}
 function matches(b: Ball, filter: string) {
   if (filter === 'Boundaries') return b.outcome === 4 || b.outcome === 6;
   if (filter === 'Wickets') return b.outcome === 'W';
@@ -102,9 +124,9 @@ export function Feed({ match, openAll }: { match: Snapshot; openAll?: () => void
           {!first ? 'Waiting for the first delivery…' : 'No matching deliveries in this view.'}
         </p>
       )}
-      <ol>
+      <ReadingList>
         {balls.map((b) => (
-          <li key={b.seq}>
+          <li key={b.seq} data-seq={b.seq}>
             <span className="ball-number">
               {b.over - 1}.{b.position}
             </span>
@@ -123,7 +145,7 @@ export function Feed({ match, openAll }: { match: Snapshot; openAll?: () => void
             </div>
           </li>
         ))}
-      </ol>
+      </ReadingList>
       {openAll ? (
         <button className="panel-link" onClick={openAll}>
           All deliveries <ArrowRight />

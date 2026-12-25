@@ -116,6 +116,21 @@ export class Fan {
     });
   }
 
+  // Only browsers opting into this protocol receive control frames. Plain
+  // competition clients continue to receive the original ball stream.
+  status() {
+    if (this.socket.protocol !== 'krikbuzz.v1' || this.socket.readyState !== WebSocket.OPEN) return;
+    const type = this.phase === 'LIVE' ? 'synced' : 'catchingUp';
+    const text = JSON.stringify({ type, matchId: this.history.id, seq: this.cursor });
+    if (this.socket.bufferedAmount + Buffer.byteLength(text) + 10 > maxBufferedBytes) {
+      this.socket.terminate();
+      return;
+    }
+    this.socket.send(text, (error) => {
+      if (error) this.socket.terminate();
+    });
+  }
+
   // Always synchronous. A live fan either queues the exact successor or
   // switches to one independent writer before yielding to another event.
   offer(through: number, frame?: Frame) {
@@ -127,6 +142,7 @@ export class Fan {
       return;
     }
     this.phase = 'REPLAYING';
+    this.status();
     // A verified jump already has its last frame in the shared buffer.
     const boundary = frame ? through - 1 : through;
     const admitted = this.history.budget.start(async () => {
@@ -184,6 +200,9 @@ export class Fan {
       }
     }
     // No await between checking target and enabling direct writes.
-    if (this.socket.readyState === WebSocket.OPEN) this.phase = 'LIVE';
+    if (this.socket.readyState === WebSocket.OPEN) {
+      this.phase = 'LIVE';
+      this.status();
+    }
   }
 }

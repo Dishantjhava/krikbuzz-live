@@ -52,7 +52,7 @@ Both services should show `healthy`. Expect `PONG` inside Redis and two passing 
 
 ## Day 2, Milestone 2 · Observe committed deliveries
 
-Run `npm run setup` and `npm run dev` as usual. Fastify applies `002_delivery_outbox.sql` on startup. Keep the existing database and credentials. Only future inserts are queued. The in-process worker runs automatically and HTTP polling stays active during Redis outages.
+Run `npm run setup` and `npm run dev` as usual. Fastify applies `002_delivery_outbox.sql` on startup. Keep the existing database and credentials. Only future inserts are queued. The in-process worker runs automatically and the gateway checks PostgreSQL independently during Redis outages.
 
 In another terminal, subscribe to new balls. Press Ctrl+C to exit.
 
@@ -74,7 +74,7 @@ Run `npm run test:outbox` with both services up. Tests use isolated PostgreSQL s
 
 ## Day 2, Milestone 4 · Ordered replay on the public WebSocket gateway
 
-The native endpoint is `/ws?matchId=<id>&since=<seq>`. Run the app normally, open http://localhost:3000 and try this in the browser console. The React views continue polling independently.
+The native endpoint is `/ws?matchId=<id>&since=<seq>`. Run the app normally, open http://localhost:3000 and try this in the browser console. The console example creates an additional, ball-only connection alongside the app.
 
 ```js
 const { matches } = await fetch('/api/matches').then((res) => res.json());
@@ -91,13 +91,21 @@ Connect directly to Fastify on port 3100 in development or through the Vite prox
 
 The example asks for the last five balls, or all available balls for a new demo. Each frame contains the original stored `ball` plus `matchId`. For `since=100` and a head of 105, expect 101–105 in ascending order, then live ball 106. Use `since=0` for the entire match including earlier rounds. The server pages through history without truncating it. Avoid logging a long history to a browser console.
 
-A cursor is the last contiguous sequence the spectator has **applied**. Keep one per match. Reconnect with that value, ignore identities already applied and never advance past a hole. The server repairs gaps from PostgreSQL automatically, including a missing final notification via a shared two-second match check. Recovery can take longer with a backlog or an outage. Network delivery can repeat across reconnects. React still polls and has no WebSocket retry logic in this milestone.
+A cursor is the last contiguous sequence the spectator has **applied**. Keep one per match. Reconnect with that value, ignore identities already applied and never advance past a hole. The server repairs gaps from PostgreSQL automatically, including a missing final notification via a shared two-second match check. Recovery can take longer with a backlog or an outage. Network delivery can repeat across reconnects.
 
 Malformed parameters return HTTP 400, rejected origins 403, unknown matches 404 and future cursors 409. Unavailable subscriptions can return 503. A normal HTTP GET to `/ws` returns 426. A spectator sending application data is closed with 1008, oversized messages with 1009. Slow or unresponsive sockets may be terminated without a close frame.
 
 When busy, the gateway can reject an upgrade with 503 or close an interrupted stream with 1013. Retry with jittered backoff from your last applied sequence. A missing history row or failed replay interrupts only the affected replay. A failed shared verification or a full match queue interrupts that match on this gateway. The HTTP history route remains available at `GET /api/matches/demo/balls?since=100`.
 
 Run `npm run test:replay` with PostgreSQL and Redis running. The tests use temporary schemas, separate channels and real WebSocket clients. See [the walkthrough](WALKTHROUGH.md) for the measurements and [the architecture](ARCHITECTURE.md) for limits and failure handling.
+
+## Day 2, Milestone 5 · Browser synchronization
+
+Open DevTools → Network, reload the match centre and select the WS filter. The initial `GET /api/matches` supplies the score and sequence. One socket follows at `/ws?matchId=demo&since=<snapshot.seq>` on the current host. HTTPS pages use WSS. Keep your exact browser origin in `WS_ALLOWED_ORIGINS` when using a different host or port.
+
+The React client opts into the `krikbuzz.v1` WebSocket subprotocol. Only these clients receive `catchingUp` and `synced` control messages alongside the original ball frames. The badge turns Live when the synchronization sequence matches the locally applied score. Switching between match views keeps the same connection.
+
+Try Offline in DevTools, wait for a few balls and go online. The previous score stays visible while offline. On return the browser resumes from its last applied ball, shows the restored count briefly and continues live. Retry now restarts the attempt manually. A scoring mismatch triggers an explicit snapshot refresh. There is no recurring HTTP match timer. Authentication and older history still use HTTP.
 
 ## Accounts and configuration
 
@@ -109,6 +117,6 @@ Run `npm run test:replay` with PostgreSQL and Redis running. The tests use tempo
 
 ## Feature status and AI usage
 
-Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. The browser still polls for updates. React WebSocket integration and reconnection, predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, competition load testing and public deployment are still planned. See the [AI usage log](AI_USAGE.md).
+Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, competition load testing, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
 
 Codex assisted with planning, code, tests, documentation and debugging. OpenAI image generation supplied the illustrative stadium background. The match centre uses local fonts via Fontsource and flags from flag-icons. All displayed delivery descriptions are deterministic labels. No runtime LLM, API key or paid model call is involved in Day 1.

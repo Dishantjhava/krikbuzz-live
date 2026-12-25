@@ -1,5 +1,33 @@
 # Krikbuzz Live architecture · Day 2
 
+## Milestone 5 · Browser synchronization
+
+```text
+  Browser ── GET /api/matches ──→ PostgreSQL snapshot at N
+     │
+     └── /ws?matchId=demo&since=N   (same host, WS or WSS)
+                   │
+             Gateway A or B ←── Redis match channel ←── outbox
+                   │                      ↑
+                   └── ordered reads ── PostgreSQL ball history
+                   │
+           ball events + optional synchronization markers
+                   ↓
+      validate identity → apply shared scoring → verify all fields
+                   ↓                            │ mismatch
+      last contiguous state                     └── new HTTP snapshot
+                   ↓
+             React scoreboard
+```
+
+**Transport.** The root hook owns one connection across the three routes. An effect defers startup by one task, cancels the pending fetch and all timers on teardown, detaches old socket handlers and ignores stale responses. An HTTP snapshot is needed on initial load or detected state corruption. A missing sequence restarts the socket from the last applied sequence. Account operations and earlier history have separate HTTP requests.
+
+**Synchronization.** The browser requests `krikbuzz.v1`. For that subprotocol the gateway emits `{type,matchId,seq}` at replay start (`catchingUp`) and when the writer is current (`synced`). An up-to-date join gets `synced` immediately. WebSocket ordering places that marker after the recoverable prefix on this connection. It describes the gateway's verified target at that instant. New commits or as-yet undetected notification loss may still exist. Plain clients receive only balls. No client messages or acknowledgements are required.
+
+**Scoring.** Node chooses the outcome. Both runtimes import the same deterministic transition from `shared/scoring.ts`. The client checks identity, contiguous sequence, outcome and timestamp, then compares the resulting fields to the recorded ball before replacing its snapshot. Only the score state is deep-cloned. The browser retains 48 recent balls at most and resets that list on a new round. The history tab separately retains the requested round. While catching up, individual message tasks advance private state without rendering every ball. React gets the result at synchronization. The recovered count includes only validated successors. A list anchor maintains the visible row during prepends.
+
+**Recovery.** Socket errors, closures including 1013 and a 12-second connection or catch-up watchdog trigger retries. The retry interval is uniformly sampled between half and all of a doubling ceiling starting at 500 ms and capped at 15 seconds. Five stable seconds reset the attempt counter. An offline event cancels work and retains the score. Online, manual retry, page restoration, returning after a long-hidden tab and refocusing a stale open socket can reconnect. A page reload starts with a fresh snapshot.
+
 ## Milestone 4 · Ordered WebSocket replay
 
 ```mermaid
@@ -64,7 +92,7 @@ For H historical deliveries, a single replay sends O(H) frames with about ceil(H
 ```text
   Fastify simulator or admin
              │
-  PostgreSQL transaction ────────────→ HTTP snapshots → React polling
+  PostgreSQL transaction ────────────→ HTTP snapshots → React startup
     balls + score + outbox
              │ commit
              ▼
@@ -81,7 +109,7 @@ For H historical deliveries, a single replay sends O(H) frames with about ceil(H
                   Fans A             Fans B
 ```
 
-**Handshake.** The current page asks for snapshots over HTTP. A separate public spectator can request a persistent connection with `GET /ws?matchId=demo&since=80` and HTTP upgrade headers. Fastify's Node server exposes the upgrade event. `server/gateway.ts` checks the path, browser origin, match and cursor. The `ws` library validates the protocol handshake and sends HTTP 101 Switching Protocols. Vite forwards this path in development. No second listening port is required.
+**Handshake.** The current page requests its starting snapshot over HTTP. A separate public spectator can request a persistent connection with `GET /ws?matchId=demo&since=80` and HTTP upgrade headers. Fastify's Node server exposes the upgrade event. `server/gateway.ts` checks the path, browser origin, match and cursor. The `ws` library validates the protocol handshake and sends HTTP 101 Switching Protocols. Vite forwards this path in development. No second listening port is required.
 
 **Spectator access.** Browser origins must exactly match `WS_ALLOWED_ORIGINS`. Public test clients may omit Origin. A non-browser client can supply its own Origin, so the server never uses it to authorize writes. The only application query parameters are matchId and since. The gateway logs error names and match IDs without request URLs. Application messages are refused, with separate limits of 1 KiB, 16 fragments and 32 buffered chunks. Existing admin simulation still requires authenticated HTTP access.
 
@@ -112,7 +140,7 @@ Simulator or admin → advance() → PostgreSQL transaction
                                   ▼                        ▼
                          HTTP snapshot/history       oldest pending row
                                   │                        │
-                            polling React UI         lease and commit
+                            initial React UI         lease and commit
                                                            │
                                                    Redis match:demo
                                                            │
@@ -185,4 +213,4 @@ The server issues an eight-hour signed token containing the user ID. The browser
 
 The simulator uses one-run wides, no-balls or byes, regular batting outcomes and bowled dismissals. A free hit prevents a bowled dismissal. Five bowlers rotate. There are no run-outs, injury substitutions, rain rules or super overs. India always bats first. This is a controlled simulation for testing.
 
-The frontend requests snapshots roughly once per second. It can miss the one-second fan delivery target, and 100,000 polling viewers could approach 100,000 HTTP requests per second. The gateway is independently testable. React migration, browser reconnection and the 50-client competition test remain future work.
+The original one-second HTTP timer has been removed. At 100,000 fans, initial requests, reconnects and fan-out still need separate capacity planning.

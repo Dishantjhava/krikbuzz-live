@@ -1,4 +1,5 @@
 import { MapPin } from 'lucide-react';
+import type { Status } from './useMatch.ts';
 import india from 'flag-icons/flags/1x1/in.svg';
 import australia from 'flag-icons/flags/1x1/au.svg';
 import {
@@ -71,7 +72,17 @@ function situation(m: Snapshot) {
   );
 }
 
-export function Hero({ match, offline }: { match: Snapshot; offline: boolean }) {
+export function Hero({
+  match,
+  status,
+  recovered,
+  retry,
+}: {
+  match: Snapshot;
+  status: Status;
+  recovered: number;
+  retry: () => void;
+}) {
   const i = current(match);
   const recent = match.recent;
   const last = recent.at(-1);
@@ -79,13 +90,16 @@ export function Hero({ match, offline }: { match: Snapshot; offline: boolean }) 
   const count = balls.filter((b) => b.legal).length;
   const runs = balls.reduce((total, b) => total + b.runs, 0);
   const target = chaseTarget(match);
+  const needed = target === undefined ? 0 : target - i.runs;
+  const remaining = oversLimit * 6 - i.legal;
+  const interrupted = ['Reconnecting', 'Offline', 'Error'].includes(status);
   return (
     <section className="hero" aria-label="Live scoreboard">
       <div className="stadium">
         <div className="context">
-          <span className={'badge ' + (offline ? 'offline' : '')}>
+          <span role="status" className={'badge ' + (status !== 'Live' ? 'offline' : '')}>
             <i />
-            {offline ? 'Offline' : 'Live'}
+            {status}
           </span>
           <span>T20 · Demo match</span>
           <span className="venue">
@@ -93,13 +107,28 @@ export function Hero({ match, offline }: { match: Snapshot; offline: boolean }) 
           </span>
         </div>
         <h1 className="sr">India vs Australia</h1>
-        <div className="sides" aria-live="polite" aria-atomic="true">
+        <div className="sides" aria-live={status === 'Live' ? 'polite' : 'off'} aria-atomic="true">
           <Side team="IND" match={match} />
           <div className="versus">VS</div>
           <Side team="AUS" match={match} />
         </div>
         <div className="situation">
-          {offline ? 'Reconnecting · Showing last known score' : situation(match)}
+          {interrupted ? (
+            <>
+              Last known score{' '}
+              <button className="retry-feed" onClick={retry}>
+                Retry now
+              </button>
+            </>
+          ) : status === 'Catching up' ? (
+            'Restoring missed deliveries…'
+          ) : recovered ? (
+            <span role="status">
+              Recovered {recovered} {recovered === 1 ? 'delivery' : 'deliveries'}
+            </span>
+          ) : (
+            (i.freeHit && !finished(i, target) ? 'Free hit · ' : '') + situation(match)
+          )}
         </div>
       </div>
       <div className="strip">
@@ -125,6 +154,12 @@ export function Hero({ match, offline }: { match: Snapshot; offline: boolean }) 
             {target ? 'Target' : 'Projected'}{' '}
             <b>{target ?? (i.legal ? Math.round((i.runs * oversLimit * 6) / i.legal) : '–')}</b>
           </div>
+          {needed > 0 && !finished(i, target) && (
+            <div>
+              <abbr title="Required run rate">RRR</abbr>{' '}
+              <b>{((needed * 6) / remaining).toFixed(2)}</b>
+            </div>
+          )}
         </div>
       </div>
     </section>

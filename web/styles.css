@@ -264,6 +264,16 @@ main > * {
 .badge.offline {
   background: #556580;
 }
+.retry-feed {
+  margin-left: 10px;
+  color: inherit;
+  text-decoration: underline;
+  font-weight: 650;
+}
+.rates {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
 .venue {
   gap: 5px;
   color: #c1cbe0;

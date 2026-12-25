@@ -65,7 +65,7 @@ In the local Day 1 run the server restarted after sequence 165. The next saved b
 1. Run `docker compose ps` and `docker compose exec redis redis-cli ping`. Explain that `PONG` proves Redis responds inside its container.
 2. Run `npm run test:redis`. Open `tests/redis.test.ts` and show how two Node connections exchange a probe over the mapped host port. The subscriber waits for Redis to confirm the subscription before the publisher sends anything.
 3. Show the second test. A temporary TCP endpoint drops the connection so the test can verify failure handling without disturbing the running Redis service.
-4. Explain why losing a notification matters. If a gateway misses sequence 83, the saved ball in PostgreSQL will allow replay. Match updates in the browser still use HTTP polling.
+4. Explain why losing a notification matters. If a gateway misses sequence 83, the saved ball in PostgreSQL will allow replay. The original Day 1 UI used HTTP polling. Milestone 5 consumes this recovery through the socket.
 
 ## Day 2, Milestone 2 · Follow ball 83 through a failure
 
@@ -87,7 +87,7 @@ In the 25 December 2026 full test run, two independent server processes shared a
 
 ## Day 2, Milestone 3 · Demonstrate the public gateway
 
-1. Start the app and open the browser console example from the README. In Network, filter by WS and inspect the `/ws` request. Show HTTP 101 and successive JSON frames on the same connection. React continues making its existing snapshot requests.
+1. Start the app and open the browser console example from the README. In Network, filter by WS and inspect the `/ws` request. Show HTTP 101 and successive JSON frames on the same connection. The React connection also requests synchronization markers.
 2. Reconnect manually with `since=80` after ball 83. Milestone 4 now sends balls 81–83 in place of the temporary Milestone 3 gap frame. Compare them with the HTTP history route.
 3. Run `npm run test:gateway`. In `tests/gateway.test.ts`, show the six-spectator test. Redis reports one subscription for the match and the test observes a single recorded-ball query. Closing the last fan releases that subscription.
 4. Open `server/live.ts`. Follow one notification through the ordered work queue, PostgreSQL lookup, shared JSON string and socket writes. A duplicate sequence is skipped. A slow spectator loses its socket before the queue grows past the limit.
@@ -167,6 +167,58 @@ Run `npm run test:gateway -- --no-file-parallelism` with the local database and 
 All times are milliseconds. The first three timers start before opening the replay socket and stop after parsing the indicated message. Next live includes waiting for the generated ball. Equal rounded times indicate adjacent receipts. Existing fan and control start immediately before the respective `advance()` calls. In the two larger cases, the existing fan received the new delivery before catch-up completed. The smaller replays finished first. Each row is a single local observation. Differences from the control cannot establish a general performance penalty.
 
 Separately, the ordinary live test used the background worker, ten local clients and two gateway listeners in one process. All 100 expected messages arrived with no missing, duplicate or out-of-order deliveries. Median latency was 81.3 ms, p95 110.6 ms and maximum 123.3 ms. The independent two-process test also moved a spectator from one server to the other and verified replay there. No timing claim applies to that test or to production.
+
+## Day 2 · End-to-end demonstration
+
+1. In the browser network panel, reload the page. Show the snapshot sequence, the matching `since` in the socket URL and `krikbuzz.v1`. Wait for several deliveries while switching views. Point out the absence of recurring match requests.
+2. Go offline, observe the retained score, wait for three or more deliveries and go online. Inspect replayed ball sequences and the final `synced` frame. The recovery count is measured from applied balls. The current score can move again immediately.
+3. Open `tests/fan.e2e.ts` to demonstrate a captured HTTP response held while the database advances. Show how the browser restores the prefix even during first load. The integration tests also exercise a real gateway restart and client fault injection.
+
+### Eleven walkthrough questions
+
+**1. Why start with HTTP?**
+
+**Simple.** It gives us the complete scoreboard immediately. **Engineering.** The snapshot includes a sequence boundary. A single query gives the score and recent events from a consistent view, then ordered replay covers subsequent commits.
+
+**2. Can a delivery disappear while the browser connects?**
+
+**Simple.** The server keeps permanent ball history. **Engineering.** The socket supplies the snapshot cursor. The gateway subscribes and registers a pending spectator before reading the committed boundary, then drains arrivals in order.
+
+**3. Why distinguish connected from live?**
+
+**Simple.** An open socket can still have hundreds of balls left to send. **Engineering.** Clients requesting `krikbuzz.v1` wait for a `synced` control frame with the same sequence as their applied model. The default contract stays ball-only.
+
+**4. How does React prevent duplicate sockets?**
+
+**Simple.** One component owns the connection for every match view. **Engineering.** The root effect defers startup, aborts obsolete fetches, removes listeners and timers and closes the previous socket. Strict Mode can dispose its first setup before the scheduled connection starts.
+
+**5. Why share the engine?**
+
+**Simple.** Both sides should agree on what a wide, free hit or wicket means. **Engineering.** The server generates outcomes. The deterministic transition reconstructs batting, bowling and innings state in both runtimes. The client checks recorded event fields before advancing and requests a fresh snapshot on disagreement.
+
+**6. How do you stop a duplicate from adding runs twice?**
+
+**Simple.** Remember the last ball successfully applied. **Engineering.** Event identity is match and sequence. Ignore covered events. A jump restarts recovery from the contiguous cursor. A server send cannot prove the client applied an event.
+
+**7. What happens after a 1013 close?**
+
+**Simple.** Keep the score visible and retry after a short delay. **Engineering.** The upper retry delay doubles from 500 ms to 15 seconds. A randomized delay in the upper half of that interval spreads retries. Recovery starts at the applied cursor.
+
+**8. What if everybody reconnects together?**
+
+**Simple.** Thousands of identical retries can overwhelm the system. **Engineering.** Jitter spreads demand. Each gateway bounds pending upgrades, concurrent writers and page queries. Identical in-flight history requests can share work. Overload is explicit through 503 or 1013.
+
+**9. What protects a slow fan and everyone else?**
+
+**Simple.** Pause catch-up when that connection is backed up. **Engineering.** Replay checks the 32 KiB allowance before each write. Other fans continue independently. A persistent stall or the 64 KiB hard send limit interrupts the affected stream.
+
+**10. How do you handle a very long replay in the browser?**
+
+**Simple.** Compute each ball in order and show the result when caught up. **Engineering.** Each WebSocket message is a browser task. The hook advances its private validated snapshot with a bounded recent list. It avoids a component render and screen-reader announcement per historical ball.
+
+**11. Why can Redis lose the last ball?**
+
+**Simple.** Pub/Sub has no inbox for disconnected listeners. **Engineering.** Checks on subscriber recovery and an idle match-level timer compare the gateway target to PostgreSQL. Delayed Redis retries get deduplicated. The fallback can exceed one second.
 
 ## Resume in the VS Code extension
 
