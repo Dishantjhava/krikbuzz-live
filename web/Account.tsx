@@ -2,7 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { UserRound, LogOut, X } from 'lucide-react';
 
 type Account = { name: string; email: string; role: 'fan' | 'admin' };
-export function AccountMenu() {
+export function AccountMenu({
+  onSession,
+  trigger,
+}: {
+  onSession: (token: string | null) => void;
+  trigger: React.Ref<HTMLButtonElement>;
+}) {
   const [user, setUser] = useState<Account>();
   const [signup, setSignup] = useState(false);
   const [error, setError] = useState('');
@@ -13,7 +19,11 @@ export function AccountMenu() {
     if (!token) return;
     fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + token } })
       .then(async (res) => {
-        if (res.status === 401) sessionStorage.removeItem('token');
+        if (token !== sessionStorage.getItem('token')) return;
+        if (res.status === 401) {
+          sessionStorage.removeItem('token');
+          onSession(null);
+        }
         if (res.ok) setUser((await res.json()).user);
       })
       .catch(() => {});
@@ -35,6 +45,7 @@ export function AccountMenu() {
         return;
       }
       sessionStorage.setItem('token', data.token);
+      onSession(data.token);
       setUser(data.user);
       dialog.current?.close();
     } catch {
@@ -45,6 +56,7 @@ export function AccountMenu() {
   }
   function logOut() {
     sessionStorage.removeItem('token');
+    onSession(null);
     setUser(undefined);
     dialog.current?.close();
   }
@@ -52,6 +64,7 @@ export function AccountMenu() {
     <>
       <button
         className="account"
+        ref={trigger}
         onClick={() => {
           setError('');
           setSignup(false);

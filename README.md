@@ -103,7 +103,7 @@ Run `npm run test:replay` with PostgreSQL and Redis running. The tests use tempo
 
 Open DevTools → Network, reload the match centre and select the WS filter. The initial `GET /api/matches` supplies the score and sequence. One socket follows at `/ws?matchId=demo&since=<snapshot.seq>` on the current host. HTTPS pages use WSS. Keep your exact browser origin in `WS_ALLOWED_ORIGINS` when using a different host or port.
 
-The React client opts into the `krikbuzz.v1` WebSocket subprotocol. Only these clients receive `catchingUp` and `synced` control messages alongside the original ball frames. The badge turns Live when the synchronization sequence matches the locally applied score. Switching between match views keeps the same connection.
+The Day 2 React client introduced the `krikbuzz.v1` WebSocket subprotocol. Both v1 and the current v2 receive `catchingUp` and `synced` control messages alongside the original ball frames. The badge turns Live when the synchronization sequence matches the locally applied score. Switching between match views keeps the same connection.
 
 Try Offline in DevTools, wait for a few balls and go online. The previous score stays visible while offline. On return the browser resumes from its last applied ball, shows the restored count briefly and continues live. Retry now restarts the attempt manually. A scoring mismatch triggers an explicit snapshot refresh. There is no recurring HTTP match timer. Authentication and older history still use HTTP.
 
@@ -164,7 +164,7 @@ Invalid fields or guards return 400, missing or invalid authentication 401, and 
 
 ## Feature status and AI usage
 
-Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Day 3 adds authenticated prediction storage and locking. Prediction UI, settlement, points, leaderboard, moderated chat, AI commentary, Ask, innings highlights, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
+Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Day 3 adds authenticated predictions, transactional locking, settlement and live round standings in the Predict tab. Moderated chat, AI commentary, Ask, innings highlights, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
 
 Codex assisted with planning, code, tests, documentation and debugging. OpenAI image generation supplied the illustrative stadium background. The match centre uses local fonts via Fontsource and flags from flag-icons. All displayed delivery descriptions are deterministic labels. No runtime LLM, API key or paid model call is involved in Day 1.
 
@@ -177,3 +177,9 @@ Startup applies `004_settlement.sql` and starts a worker per API process. Run `n
 `GET /api/matches/demo/leaderboard?limit=10&offset=0` returns the current round, version, entries, more and me. Limit defaults to 10 (1–50), offset defaults to zero. Send an optional Bearer token for your standing even outside that page. Empty boards return an empty array and null me. Rankings include both innings. Equal totals share rank, for example 1, 2, 2, 4. Restart pagination if round or version changes.
 
 WebSocket clients opting into `krikbuzz.v2` also receive a public top-ten `leaderboard` frame on join and revision changes. Plain clients receive only balls and `krikbuzz.v1` keeps its synchronization markers.
+
+## Day 3, Milestone 4 · Predict on mobile
+
+Open **Predict** or `/#predict`. Choose a runs bucket and submit once. The match remains visible above the offer. Sign in to see your recent picks and own rank. The leaderboard is public. On mobile use **Ranks ↓** to jump to it. Use **Show more** for additional participants. New rounds reset standings.
+
+`GET /api/matches/demo/predictions` returns the snapshot head, current offer (or null) and up to four recent picks belonging only to the verified caller. Without a token recent is empty. Startup applies migration 005 for this lookup. Browser tests use controlled fixtures. Set `CAPTURE_PREDICTIONS=1` before `npm run test:browser` to write review screenshots under ignored `playwright-report/day3/`.

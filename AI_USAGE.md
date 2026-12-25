@@ -89,3 +89,9 @@ Dishant authorized sequential local commits. Codex added the durable over queue,
 ## Day 3, Milestone 3 · Standings
 
 Codex derived versioned rankings from completed awards, added the public HTTP route and opted-in shared WebSocket feed, and extended the isolated worker to run settlement. The mixed scenario uses two independent processes, real signup, four socket streams, deterministic deliveries, retry, replay, process restart and missed notifications.
+
+## Day 3, Milestone 4 · Browser experience
+
+Codex integrated the existing account dialog and scoreboard with a Predict tab, guarded submissions, private receipt recovery, outcome history and a paged live board. Codex added the user-history index and Playwright fixtures with deterministic cricket outcomes, signed-in browser contexts, simulated lost responses and offline recovery. Review screenshots use test fans and are kept outside tracked files. Dishant reserved combined review and push approval.
+
+Before the combined run, the closure check passed 14 prediction tests, the settlement check passed 43 tests, and the standings check passed 52 tests. These groups overlap. Each build passed. Four focused Chrome scenarios passed after the UI review, including 320–1440 px checks, tied pagination and the lost-response flow.

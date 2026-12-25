@@ -83,6 +83,38 @@ function submit(pool: Pool, matchId: string, userId: string, pick: Pick, expecte
 }
 
 export function installPredictions(app: FastifyInstance, pool: Pool) {
+  app.get<{ Params: { id: string } }>(
+    '/api/matches/:id/predictions',
+    {
+      preHandler: async function (req, reply) {
+        if (req.headers.authorization !== undefined) await app.authenticate(req, reply);
+      },
+    },
+    async (req, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const {
+        rows: [state],
+      } = await pool.query(
+        `
+        SELECT (snapshot->>'seq')::bigint::text AS head,
+          (SELECT json_build_object('round',round_no,'innings',innings,'over',over_no)
+            FROM prediction_windows WHERE match_id=m.id AND status='open') AS offer,
+          ARRAY(SELECT json_build_object('round',p.round_no,'innings',p.innings,'over',p.over_no,
+            'bucket',p.bucket,'submittedAt',p.submitted_at,'status',w.status,
+            'runs',CASE WHEN s.completed_at IS NOT NULL THEN s.runs END,
+            'points',CASE WHEN s.completed_at IS NOT NULL THEN a.points END)
+            FROM predictions p JOIN prediction_windows w USING(match_id,round_no,innings,over_no)
+            LEFT JOIN over_settlements s USING(match_id,round_no,innings,over_no)
+            LEFT JOIN prediction_awards a USING(match_id,round_no,innings,over_no,user_id)
+            WHERE p.match_id=m.id AND p.user_id=$2
+            ORDER BY p.round_no DESC,p.innings DESC,p.over_no DESC LIMIT 4) AS recent
+        FROM matches m WHERE m.id=$1`,
+        [req.params.id, req.account?.id],
+      );
+      if (!state) return reply.code(404).send({ error: 'Match not found.' });
+      return { ...state, head: Number(state.head) };
+    },
+  );
   app.post<{ Params: { id: string } }>(
     '/api/matches/:id/predictions',
     { preHandler: app.authenticate },

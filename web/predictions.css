@@ -1,0 +1,265 @@
+.jump-ranks {
+  color: #104dbf;
+  font-size: 12px;
+  font-weight: 650;
+  min-height: 44px;
+  min-width: 44px;
+}
+@media (min-width: 881px) {
+  .jump-ranks {
+    display: none;
+  }
+}
+.predictions {
+  --ink: #465976;
+  font-variant-numeric: tabular-nums;
+}
+.predictions .panel-title span,
+.pick-target span,
+.predictions small,
+.pick-lock,
+.pick-status,
+.pick-rules,
+.board-foot,
+.predictions .empty {
+  color: var(--ink);
+}
+.predictions .panel-title span,
+.pick-target span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.pick-body {
+  padding: 22px 24px 18px;
+}
+.pick-target,
+.pick-confirm,
+.pick-lock,
+.pick-rules,
+.my-rank,
+.board-foot,
+.picks-history li,
+.rankings li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pick-target strong {
+  font-size: 17px;
+  letter-spacing: -0.4px;
+}
+.pick-status {
+  margin: 6px 0;
+  line-height: 1.55;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 16px 0;
+}
+.choices button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  background: #f5f8fe;
+  border: 1px solid #d7e1ef;
+  padding: 12px 2px;
+  font:
+    600 28px 'Barlow Condensed',
+    sans-serif;
+  border-radius: 12px;
+}
+.choices button small {
+  font:
+    550 13px 'Inter Variable',
+    sans-serif;
+}
+.choices button[aria-pressed='true'] {
+  color: #104dbf;
+  background: #e9f1ff;
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.choices button[aria-pressed='true'] small {
+  color: inherit;
+}
+.choices button:enabled:hover {
+  border-color: var(--blue);
+}
+.predictions button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.predictions .primary:disabled {
+  background: #e7edf6;
+  color: #465976;
+}
+.predictions .primary:enabled:hover {
+  background: #1048be;
+}
+.pick-confirm,
+.predictions .primary {
+  margin-top: 0;
+  height: 46px;
+}
+.pick-confirm {
+  justify-content: center;
+  font-weight: 680;
+  color: #006046;
+  background: #e3f8ef;
+  border-radius: 10px;
+}
+.pick-lock {
+  margin-top: 13px;
+  font-size: 12px;
+  justify-content: center;
+  gap: 5px;
+}
+.pick-lock svg {
+  flex: none;
+}
+.pick-rules,
+.board-foot {
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  background: #f8faff;
+}
+.pick-rules b {
+  color: #164bb5;
+  margin-left: 2px;
+}
+.picks-history ol,
+.rankings ol {
+  padding: 0;
+  list-style: none;
+}
+.picks-history li,
+.rankings li {
+  padding: 15px 24px;
+  min-height: 68px;
+}
+.picks-history li + li,
+.rankings li + li {
+  border-top: 1px solid var(--line);
+}
+.predictions li div small {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+}
+.picks-history li > b {
+  text-align: right;
+  font-size: 13px;
+}
+.won {
+  color: #047151;
+}
+.rankings li div {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.place {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.rankings li:nth-child(-n + 3) .place {
+  background: #eaf1ff;
+  color: #164bb5;
+}
+.rankings li:first-child .place {
+  background: #ffe6a4;
+  color: #684000;
+}
+.rankings li:first-child {
+  background: #fffcf4;
+}
+.rankings li > strong:last-child {
+  font-size: 19px;
+}
+.rankings li > strong small {
+  font-size: 12px;
+  font-weight: 550;
+}
+.my-rank {
+  padding: 14px 24px;
+  background: #10213f;
+  color: white;
+}
+.board-foot {
+  min-height: 48px;
+  padding-block: 2px;
+  font-size: 12px;
+}
+.retry-pick,
+.board-foot button {
+  min-height: 44px;
+  color: #104dbf;
+  font-weight: 660;
+}
+.predictions :focus-visible {
+  outline-color: #0043a8;
+}
+@media (max-width: 970px) and (min-width: 731px) {
+  header .wrap {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  header nav {
+    order: 3;
+    height: 44px;
+    width: 100%;
+    justify-content: center;
+    gap: 38px;
+  }
+  header .tools {
+    height: 60px;
+  }
+}
+@media (max-width: 520px) {
+  nav {
+    gap: 3px;
+  }
+  nav a {
+    font-size: clamp(11px, 3.3vw, 13px);
+    padding-inline: 1px;
+  }
+  .pick-body,
+  .pick-rules,
+  .my-rank,
+  .picks-history li,
+  .rankings li,
+  .board-foot {
+    padding-inline: 14px;
+  }
+  .pick-body {
+    padding-block: 15px;
+  }
+  .pick-rules {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .choices {
+    gap: 7px;
+    margin: 12px 0;
+  }
+  .choices button {
+    padding-block: 9px;
+  }
+  .pick-lock {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .predictions button,
+  nav a {
+    transition: none;
+  }
+}

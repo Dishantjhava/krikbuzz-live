@@ -289,3 +289,7 @@ Open this project folder, select the local workspace in Codex and begin a new co
 13. **How are stale updates rejected?** Compare the round and completed-over count in that order. Keep those numbers independent of the ball cursor.
 14. **What about ordinary WebSockets?** Extra data requires v2 opt-in. The compatibility test observes plain, v1 and v2 sockets together.
 15. **What breaks at 100,000 fans?** Database writes, ranking sorts, private reads and network fan-out need separate measurements. One public board per gateway limits duplicate work.
+
+## Day 3, Milestone 4 · Demonstrate a fan journey
+
+Open Predict, show the target, choose a bucket, sign in and submit explicitly. Reload to recover the saved receipt. Show a wide locking the pick before the legal count advances. In the browser tests point to three signed-in spectators, a disconnected winner and two other outcomes. Explain why a missing response triggers a private receipt lookup instead of another POST. Show the rank tie at 320 px and compare a v2 leaderboard frame with a ball frame. Only the latter advances the delivery cursor.

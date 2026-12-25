@@ -2,7 +2,9 @@ import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { settleNext } from '../server/settlement.ts';
+import { picks } from './overs.ts';
 import serveStatic from '@fastify/static';
 import { createApi } from '../server/api.ts';
 import { newMatch, deliver } from '../server/engine.ts';
@@ -14,6 +16,8 @@ import { createRedisClient } from '../server/redis.ts';
 import { transaction } from '../server/database.ts';
 
 type Demo = {
+  seedPicks: (count: number) => Promise<void>;
+  settle: () => Promise<void>;
   url: string;
   play: (...outcomes: Outcome[]) => Promise<void>;
   backfill: (count: number) => Promise<string>;
@@ -94,7 +98,21 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
         const last = events.at(-1)!;
         return last.score + '/' + last.wickets;
       }
-      await use({ url, play, restart, subscriptions, backfill });
+      async function settle() {
+        while (await settleNext(db.pool)) {}
+      }
+      await use({
+        url,
+        play,
+        restart,
+        subscriptions,
+        backfill,
+        settle,
+        seedPicks: async (count) => {
+          await picks(db.pool, count);
+          await db.pool.query("UPDATE users SET name=repeat('L',64) WHERE name='Fan 1'");
+        },
+      });
     } finally {
       await app.close();
       redis.destroy();
@@ -339,5 +357,202 @@ withMatch(
       () => (window as Window & { scores?: Set<string> }).scores?.size,
     );
     expect(rendered).toBeLessThanOrEqual(2);
+  },
+);
+
+async function loginFan(page: Page, demo: Demo, name: string) {
+  const password = randomBytes(20).toString('hex');
+  const email = randomBytes(6).toString('hex') + '@example.test';
+  const account = await page.request.post(demo.url + '/api/auth/signup', {
+    data: { name, email, password },
+  });
+  expect(account.status()).toBe(201);
+  await page.goto(demo.url + '/#predict');
+  await page.getByRole('button', { name: 'Join to predict' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Email').fill(email);
+  await dialog.getByLabel('Password').fill(password);
+  await dialog.getByRole('button', { name: 'Sign in' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('India · Over 11', { exact: true })).toBeVisible();
+}
+
+async function pick(page: Page, index: number) {
+  await page.locator('.choices button').nth(index).click();
+  await page.getByRole('button', { name: 'Submit prediction' }).click();
+  await expect(page.locator('.pick-confirm')).toBeVisible();
+}
+async function capture(page: Page, name: string) {
+  if (process.env.CAPTURE_PREDICTIONS === '1') {
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: 'playwright-report/day3/' + name + '.png',
+      fullPage: true,
+      animations: 'disabled',
+    });
+  }
+}
+
+withMatch(
+  'prediction options, keyboard, responsive layout and recovery of an accepted pick',
+  async ({ page, demo }) => {
+    let posts = 0,
+      snapshots = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/matches')) snapshots++;
+      if (r.url().endsWith('/predictions') && r.method() === 'POST') {
+        posts++;
+        expect(r.headers()['x-prediction-round']).toBe('1');
+      }
+    });
+    await page.goto(demo.url);
+    await page.getByRole('link', { name: 'Predict', exact: true }).click();
+    await expect(page.locator('.choices button')).toHaveCount(3);
+    await expect(page.locator('.rankings')).toContainText('first settled picks');
+    await expect(page.getByText('Join to predict')).toBeVisible();
+    expect(snapshots).toBe(1);
+    await loginFan(page, demo, 'LongName'.repeat(8));
+    for (const width of [320, 375, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 840 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      expect(
+        (await page.locator('.choices button').first().boundingBox())!.height,
+      ).toBeGreaterThanOrEqual(44);
+      if (width === 390) await capture(page, 'mobile-offer');
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const button = page.locator('.choices button').nth(1);
+    await button.focus();
+    await page.keyboard.press('Space');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(button).toBeFocused();
+    await page.getByText('Submit prediction').dblclick();
+    await expect(page.locator('.pick-confirm')).toContainText('6–10');
+    await page.reload();
+    await expect(page.locator('.pick-confirm')).toContainText('6–10');
+    await expect(page.locator('.choices button').first()).toBeDisabled();
+    const reads = snapshots;
+    await demo.play(0, 0, 0, 0, 0, 0);
+    await expect(page.locator('.pick-confirm')).toBeVisible();
+    await demo.play('Nb');
+    await expect(page.locator('.picks-history')).toContainText('Locked');
+    await expect(page.locator('.pick-target')).toContainText('Over 12');
+    expect(snapshots).toBe(reads);
+    expect(posts).toBe(1);
+  },
+);
+
+withMatch(
+  'prediction awards and live boards agree after offline settlement',
+  async ({ page, context, browser, demo }) => {
+    const b = await browser.newPage(),
+      c = await browser.newPage();
+    try {
+      await loginFan(page, demo, 'Anika Rao');
+      await loginFan(b, demo, 'Vikram Singh');
+      await loginFan(c, demo, 'Meera Patel');
+      await Promise.all([pick(page, 0), pick(b, 1), pick(c, 2)]);
+      await demo.play(0, 0, 0, 0, 0, 0, 'Wd');
+      await expect(page.locator('.picks-history')).toContainText('Locked');
+      await context.setOffline(true);
+      await expect(page.locator('.pick-status')).toContainText('Offline');
+      await expect(page.locator('.choices button').first()).toBeDisabled();
+      await demo.play(0, 0, 0, 0, 0, 0);
+      await demo.settle();
+      await expect(b.locator('.picks-history')).toContainText('Adjacent +3');
+      await expect(c.locator('.picks-history')).toContainText('Miss · 0 pts');
+      await context.setOffline(false);
+      await expect(page.locator('.picks-history')).toContainText('Correct +10');
+      await expect(page.locator('.my-rank')).toContainText('#1 · 10 pts');
+      await expect(b.locator('.my-rank')).toContainText('#2 · 3 pts');
+      for (const viewer of [page, b, c]) {
+        await expect(viewer.locator('.rankings ol b')).toHaveText([
+          'Anika Rao',
+          'Vikram Singh',
+          'Meera Patel',
+        ]);
+      }
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await capture(page, 'desktop-standings');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await capture(page, 'mobile-standings');
+    } finally {
+      await b.close();
+      await c.close();
+    }
+  },
+);
+
+withMatch(
+  'prediction voids, stale selections and lost response use reads instead of resubmission',
+  async ({ page, demo }) => {
+    let posts = 0;
+    await loginFan(page, demo, 'Shreya');
+    await page.route('**/api/matches/demo/predictions', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      posts++;
+      await route.fetch();
+      await route.abort();
+    });
+    await pick(page, 0);
+    await demo.play(...Array<'W'>(6).fill('W'), 'W');
+    await expect(page.locator('.pick-target')).toContainText('Over 12');
+    await pick(page, 2);
+    await demo.play('W', 'W');
+    await expect(page.locator('.picks-history')).toContainText('Void');
+    await expect(page.locator('.pick-target')).toContainText('Australia · Over 1');
+    await page.locator('.choices button').first().click();
+    await demo.play(...Array<'W'>(10).fill('W'), 0);
+    await expect(page.locator('.pick-target')).toContainText('Round 2');
+    await expect(page.getByText('Submit prediction')).toBeDisabled();
+    await expect(page.locator('.rankings')).toContainText('Round 2');
+    expect(posts).toBe(2);
+  },
+);
+
+withMatch(
+  'prediction read errors, public privacy, ties and progressive standings at 320px',
+  async ({ page, demo }) => {
+    await demo.seedPicks(12);
+    await demo.play(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    await demo.settle();
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.route('**/api/matches/demo/predictions', (route) => route.fulfill({ status: 503 }), {
+      times: 1,
+    });
+    await page.goto(demo.url + '/#predict');
+    await page.locator('.retry-pick').click();
+    await expect(page.getByText('Join to predict')).toBeVisible();
+    await expect(page.locator('.picks-history')).toHaveCount(0);
+    await page.getByText('Ranks ↓').click();
+    await expect(page.locator('#standings')).toBeFocused();
+    await expect(page.locator('.place')).toHaveCount(10);
+    await page.getByText('Show more').click();
+    await expect(page.locator('.place')).toHaveText([
+      '1',
+      '1',
+      '1',
+      '1',
+      '5',
+      '5',
+      '5',
+      '5',
+      '9',
+      '9',
+      '9',
+      '9',
+    ]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    expect(
+      await page.evaluate(
+        () =>
+          document.querySelector('.rankings li div')!.scrollWidth <=
+          document.querySelector('.rankings li div')!.clientWidth,
+      ),
+    ).toBe(true);
   },
 );

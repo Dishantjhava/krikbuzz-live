@@ -1,14 +1,16 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Check, Share2 } from 'lucide-react';
 import { useMatch } from './useMatch.ts';
 import { AccountMenu } from './Account.tsx';
 import { Hero } from './Hero.tsx';
 import { Feed } from './Feed.tsx';
+import { Predictions } from './Predictions.tsx';
 import { ScorePanel, FullScore } from './Scorecard.tsx';
 import '@fontsource-variable/inter';
 import '@fontsource/barlow-condensed/latin-600.css';
 import './styles.css';
+import './predictions.css';
 
 function Share() {
   const [message, setMessage] = useState('');
@@ -43,7 +45,12 @@ function Share() {
     </div>
   );
 }
-const pages = { live: 'Match centre', scorecard: 'Scorecard', deliveries: 'Ball by ball' };
+const pages = {
+  live: 'Match centre',
+  scorecard: 'Scorecard',
+  deliveries: 'Ball by ball',
+  predict: 'Predict',
+};
 function currentPage() {
   const key = window.location.hash.slice(1);
   return Object.hasOwn(pages, key) ? key : 'live';
@@ -52,7 +59,9 @@ function go(key: string) {
   window.location.hash = key;
 }
 function App() {
-  const { match, status, recovered, retry } = useMatch();
+  const { match, status, recovered, retry, board } = useMatch();
+  const [token, setToken] = useState(() => sessionStorage.getItem('token'));
+  const account = useRef<HTMLButtonElement>(null);
   const [page, setPage] = useState(currentPage);
   useEffect(() => {
     function change() {
@@ -79,7 +88,7 @@ function App() {
           </nav>
           <div className="tools">
             <Share />
-            <AccountMenu />
+            <AccountMenu trigger={account} onSession={setToken} />
           </div>
         </div>
       </header>
@@ -87,7 +96,16 @@ function App() {
         {match ? (
           <>
             <Hero match={match} status={status} recovered={recovered} retry={retry} />
-            {page === 'scorecard' ? (
+            {page === 'predict' ? (
+              <Predictions
+                key={token ? 'member' : 'viewer'}
+                match={match}
+                board={board?.round === match.round ? board : undefined}
+                status={status}
+                token={token}
+                openAccount={() => account.current?.click()}
+              />
+            ) : page === 'scorecard' ? (
               <FullScore match={match} />
             ) : page === 'deliveries' ? (
               <Feed key={'all' + match.round} match={match} />

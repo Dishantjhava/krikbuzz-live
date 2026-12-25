@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { Snapshot } from '../shared/cricket.ts';
 import { applyBall, Gap, retryDelay, socketUrl } from './stream.ts';
+import { newer, type Board } from '../shared/standings.ts';
 
 export type Status = 'Connecting' | 'Catching up' | 'Live' | 'Reconnecting' | 'Offline' | 'Error';
 type View = { match?: Snapshot; status: Status; recovered: number };
 
 export function useMatch() {
+  const [board, setBoard] = useState<Board>();
   const [view, setView] = useState<View>({ status: 'Connecting', recovered: 0 });
   const [retry, setRetry] = useState<() => void>(() => () => {});
   useEffect(() => {
@@ -86,7 +88,7 @@ export function useMatch() {
       }
       let ws: WebSocket;
       try {
-        ws = new WebSocket(socketUrl(window.location, applied.seq), 'krikbuzz.v1');
+        ws = new WebSocket(socketUrl(window.location, applied.seq), 'krikbuzz.v2');
       } catch {
         again();
         return;
@@ -103,6 +105,16 @@ export function useMatch() {
         lastActivity = Date.now();
         try {
           const event = JSON.parse(data);
+          if (event.type === 'leaderboard') {
+            if (
+              event.matchId === applied.id &&
+              Number.isSafeInteger(event.round) &&
+              Number.isSafeInteger(event.version) &&
+              Array.isArray(event.entries)
+            )
+              setBoard((old) => (newer(event, old) ? event : old));
+            return;
+          }
           if (event.type === 'synced' || event.type === 'catchingUp') {
             if (event.matchId !== applied.id || event.seq !== applied.seq) throw new Gap();
             if (event.type === 'catchingUp') {
@@ -185,5 +197,5 @@ export function useMatch() {
       document.removeEventListener('visibilitychange', visibility);
     };
   }, []);
-  return { ...view, retry };
+  return { ...view, retry, board };
 }
