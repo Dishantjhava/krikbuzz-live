@@ -1,0 +1,237 @@
+{
+  "reserve": 768,
+  "stages": [
+    {
+      "size": 100,
+      "pass": true,
+      "before": 1844,
+      "minimum": 1450,
+      "handshakeMs": {
+        "n": 100,
+        "min": 21.92,
+        "mean": 51.28,
+        "median": 51.08,
+        "p95": 81.06,
+        "p99": 81.24,
+        "max": 82.9
+      },
+      "subscriptions": 2,
+      "checks": {
+        "expected": 1000,
+        "received": 1000,
+        "applied": 1000,
+        "missing": 0,
+        "rawDuplicates": 0,
+        "suppressed": 0,
+        "duplicateApplied": 0,
+        "outOfOrder": 0,
+        "mismatch": 0,
+        "invalid": 0,
+        "unexpected": 0
+      },
+      "latencyMs": {
+        "n": 1000,
+        "min": 23.57,
+        "mean": 73.2,
+        "median": 50.68,
+        "p95": 185.36,
+        "p99": 185.87,
+        "max": 185.97
+      },
+      "resources": [
+        {
+          "metrics": {
+            "cpuPct": 3.94,
+            "peakRssMiB": 210.38,
+            "loopP99Ms": 21.28,
+            "loopMaxMs": 35.16
+          },
+          "pool": 2
+        },
+        {
+          "metrics": {
+            "cpuPct": 5.49,
+            "peakRssMiB": 197.94,
+            "loopP99Ms": 24.36,
+            "loopMaxMs": 49.35
+          },
+          "pool": 2
+        }
+      ]
+    },
+    {
+      "size": 250,
+      "pass": true,
+      "before": 1894,
+      "minimum": 1659,
+      "handshakeMs": {
+        "n": 250,
+        "min": 22.44,
+        "mean": 37.85,
+        "median": 30.95,
+        "p95": 74.24,
+        "p99": 74.52,
+        "max": 74.66
+      },
+      "subscriptions": 2,
+      "checks": {
+        "expected": 2500,
+        "received": 2500,
+        "applied": 2500,
+        "missing": 0,
+        "rawDuplicates": 0,
+        "suppressed": 0,
+        "duplicateApplied": 0,
+        "outOfOrder": 0,
+        "mismatch": 0,
+        "invalid": 0,
+        "unexpected": 0
+      },
+      "latencyMs": {
+        "n": 2500,
+        "min": 16.77,
+        "mean": 74.91,
+        "median": 77.09,
+        "p95": 126.14,
+        "p99": 128.34,
+        "max": 129.51
+      },
+      "resources": [
+        {
+          "metrics": {
+            "cpuPct": 4.81,
+            "peakRssMiB": 174.91,
+            "loopP99Ms": 22.82,
+            "loopMaxMs": 42.21
+          },
+          "pool": 2
+        },
+        {
+          "metrics": {
+            "cpuPct": 4.83,
+            "peakRssMiB": 196.14,
+            "loopP99Ms": 19.66,
+            "loopMaxMs": 30.29
+          },
+          "pool": 2
+        }
+      ]
+    },
+    {
+      "size": 500,
+      "pass": true,
+      "before": 2021,
+      "minimum": 1586,
+      "handshakeMs": {
+        "n": 500,
+        "min": 16.94,
+        "mean": 28.38,
+        "median": 23.82,
+        "p95": 53.67,
+        "p99": 72.14,
+        "max": 72.3
+      },
+      "subscriptions": 2,
+      "checks": {
+        "expected": 5000,
+        "received": 5000,
+        "applied": 5000,
+        "missing": 0,
+        "rawDuplicates": 0,
+        "suppressed": 0,
+        "duplicateApplied": 0,
+        "outOfOrder": 0,
+        "mismatch": 0,
+        "invalid": 0,
+        "unexpected": 0
+      },
+      "latencyMs": {
+        "n": 5000,
+        "min": 16.97,
+        "mean": 50.24,
+        "median": 51.99,
+        "p95": 70.37,
+        "p99": 77.16,
+        "max": 79.21
+      },
+      "resources": [
+        {
+          "metrics": {
+            "cpuPct": 8.15,
+            "peakRssMiB": 199.24,
+            "loopP99Ms": 24.08,
+            "loopMaxMs": 28.69
+          },
+          "pool": 2
+        },
+        {
+          "metrics": {
+            "cpuPct": 7.23,
+            "peakRssMiB": 198.38,
+            "loopP99Ms": 22.94,
+            "loopMaxMs": 31.15
+          },
+          "pool": 2
+        }
+      ]
+    },
+    {
+      "size": 1000,
+      "pass": true,
+      "before": 1892,
+      "minimum": 1487,
+      "handshakeMs": {
+        "n": 1000,
+        "min": 16.58,
+        "mean": 23.02,
+        "median": 20.21,
+        "p95": 31.59,
+        "p99": 65.9,
+        "max": 66.18
+      },
+      "subscriptions": 2,
+      "checks": {
+        "expected": 10000,
+        "received": 10000,
+        "applied": 10000,
+        "missing": 0,
+        "rawDuplicates": 0,
+        "suppressed": 0,
+        "duplicateApplied": 0,
+        "outOfOrder": 0,
+        "mismatch": 0,
+        "invalid": 0,
+        "unexpected": 0
+      },
+      "latencyMs": {
+        "n": 10000,
+        "min": 17.73,
+        "mean": 91.6,
+        "median": 81.22,
+        "p95": 194.97,
+        "p99": 203.5,
+        "max": 206.07
+      },
+      "resources": [
+        {
+          "metrics": {
+            "cpuPct": 7.96,
+            "peakRssMiB": 201.6,
+            "loopP99Ms": 31.18,
+            "loopMaxMs": 50.99
+          },
+          "pool": 2
+        },
+        {
+          "metrics": {
+            "cpuPct": 9.4,
+            "peakRssMiB": 204.2,
+            "loopP99Ms": 35.52,
+            "loopMaxMs": 45.22
+          },
+          "pool": 2
+        }
+      ]
+    }
+  ]
+}

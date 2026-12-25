@@ -107,6 +107,20 @@ The React client opts into the `krikbuzz.v1` WebSocket subprotocol. Only these c
 
 Try Offline in DevTools, wait for a few balls and go online. The previous score stays visible while offline. On return the browser resumes from its last applied ball, shows the restored count briefly and continues live. Retry now restarts the attempt manually. A scoring mismatch triggers an explicit snapshot refresh. There is no recurring HTTP match timer. Authentication and older history still use HTTP.
 
+## Day 2, Milestone 6 · Local verification
+
+Run the following commands individually with local PostgreSQL and Redis running. The load tools launch their own servers on loopback ports and use temporary schemas and Redis namespaces. Keep the main latency measurement separate from other tests. Generated reports in `benchmarks/` replace the corresponding local results.
+
+```sh
+npm test
+npm run test:browser
+npm run test:load -- 200
+npm run test:recovery
+npm run test:capacity
+```
+
+The healthy test defaults to 100 balls if the count is omitted. The 200-ball run takes about nine minutes at normal simulator cadence. The recovery command injects controlled failures and the optional capacity run checks memory before proceeding. See [PERFORMANCE.md](PERFORMANCE.md) for local measurements, limits and the remaining deployed test.
+
 ## Accounts and configuration
 
 - Use **Sign in → New here? Create account**. Choose any test name, an email like `fan@example.test` and a unique local password of 8–128 characters. No shared password or preconfigured admin is shipped.
@@ -117,6 +131,6 @@ Try Offline in DevTools, wait for a few balls and go online. The previous score 
 
 ## Feature status and AI usage
 
-Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, competition load testing, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
+Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Predictions, leaderboard, moderated chat, AI commentary, Ask, innings highlights, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
 
 Codex assisted with planning, code, tests, documentation and debugging. OpenAI image generation supplied the illustrative stadium background. The match centre uses local fonts via Fontsource and flags from flag-icons. All displayed delivery descriptions are deterministic labels. No runtime LLM, API key or paid model call is involved in Day 1.

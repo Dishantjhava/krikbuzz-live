@@ -1,0 +1,73 @@
+import { Pool } from 'pg';
+import { createApi } from '../../server/api.ts';
+import { installGateway } from '../../server/gateway.ts';
+import { startSimulator } from '../../server/matches.ts';
+import { startOutbox } from '../../server/outbox.ts';
+import { redisPublisher } from '../../server/publication.ts';
+import { measure } from './metrics.ts';
+import { Fan } from '../../server/replay.ts';
+
+const schema = process.env.LOAD_SCHEMA ?? '';
+if (!process.send || !/^test_[a-f0-9]{32}$/.test(schema)) throw Error('Missing isolated schema');
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  options: '-c search_path=' + schema,
+  connectionTimeoutMillis: 5000,
+});
+const app = await createApi(pool, process.env.JWT_SECRET!);
+const prefix = 'load:' + schema;
+installGateway(app, pool, { prefix });
+const address = await app.listen({ host: '127.0.0.1', port: 0 });
+const publisher = redisPublisher(() => {}, prefix, process.env.LOAD_PUBLISH_URL);
+const stopOutbox = startOutbox(pool, publisher.publish, app.log);
+const stopSimulator =
+  process.env.LOAD_MODE === 'live'
+    ? startSimulator(pool, () => {
+        process.exitCode = 1;
+      })
+    : async () => {};
+const metrics = measure();
+// In the failure suite only, pause one real replay before the first write.
+// The parent releases it after the next verified live broadcast has arrived.
+if (process.env.LOAD_MODE === 'faults') {
+  const write = Fan.prototype.writeReplay;
+  let release: (() => void) | undefined;
+  process.on('message', (msg) => {
+    if (msg === 'arm') {
+      Fan.prototype.writeReplay = async function (frame) {
+        Fan.prototype.writeReplay = write;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          process.send?.({ signal: 'held' });
+        });
+        return write.call(this, frame);
+      };
+      process.send?.({ signal: 'armed' });
+    }
+    if (msg === 'release' || msg === 'stop') release?.();
+  });
+}
+function sample() {
+  process.send?.({
+    address,
+    metrics: metrics(),
+    connections: pool.totalCount,
+    busy: pool.totalCount - pool.idleCount,
+  });
+}
+const timer = setInterval(sample, 500);
+sample();
+let stopping = false;
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(timer);
+  await Promise.all([stopOutbox(), stopSimulator(), app.close()]);
+  publisher.close();
+  await pool.end();
+  if (process.connected) process.disconnect();
+}
+process.on('message', (msg) => {
+  if (msg === 'stop') void stop();
+});
+process.on('disconnect', () => void stop());

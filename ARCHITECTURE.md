@@ -1,6 +1,6 @@
 # Krikbuzz Live architecture · Day 2
 
-## Milestone 5 · Browser synchronization
+## Milestones 5 and 6 · Browser and verification
 
 ```text
   Browser ── GET /api/matches ──→ PostgreSQL snapshot at N
@@ -27,6 +27,8 @@
 **Scoring.** Node chooses the outcome. Both runtimes import the same deterministic transition from `shared/scoring.ts`. The client checks identity, contiguous sequence, outcome and timestamp, then compares the resulting fields to the recorded ball before replacing its snapshot. Only the score state is deep-cloned. The browser retains 48 recent balls at most and resets that list on a new round. The history tab separately retains the requested round. While catching up, individual message tasks advance private state without rendering every ball. React gets the result at synchronization. The recovered count includes only validated successors. A list anchor maintains the visible row during prepends.
 
 **Recovery.** Socket errors, closures including 1013 and a 12-second connection or catch-up watchdog trigger retries. The retry interval is uniformly sampled between half and all of a doubling ceiling starting at 500 ms and capped at 15 seconds. Five stable seconds reset the attempt counter. An offline event cancels work and retains the score. Online, manual retry, page restoration, returning after a long-hidden tab and refocusing a stale open socket can reconnect. A page reload starts with a fresh snapshot.
+
+**Verification.** The [local load harness](PERFORMANCE.md) starts two independent Node processes with the real API, gateway, outbox and shared PostgreSQL and Redis services. Its CPU, timing and failure instrumentation lives under `tests/load/`. Production startup does not enable fault injection.
 
 ## Milestone 4 · Ordered WebSocket replay
 

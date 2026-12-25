@@ -1,0 +1,210 @@
+{
+  "started": "2026-12-24T20:18:59.671Z",
+  "environment": {
+    "os": "Windows_NT 10.0.26300",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+    "parallelism": 18,
+    "ramMiB": 15805,
+    "node": "v24.14.1",
+    "postgres": "17.12",
+    "redis": "7.4.12"
+  },
+  "pass": true,
+  "clients": 50,
+  "perGateway": 25,
+  "connected": 50,
+  "failed": 0,
+  "connectMs": 75.62,
+  "handshakeMs": {
+    "n": 50,
+    "min": 65.42,
+    "mean": 67.14,
+    "median": 67.72,
+    "p95": 69.09,
+    "p99": 69.86,
+    "max": 69.86
+  },
+  "durationSec": 517.45,
+  "generated": 200,
+  "outbox": 200,
+  "checks": {
+    "expected": 10000,
+    "received": 10000,
+    "applied": 10000,
+    "missing": 0,
+    "rawDuplicates": 0,
+    "suppressed": 0,
+    "duplicateApplied": 0,
+    "outOfOrder": 0,
+    "mismatch": 0,
+    "invalid": 0,
+    "unexpected": 0
+  },
+  "latencyMs": {
+    "n": 10000,
+    "min": 13.45,
+    "mean": 58.4,
+    "median": 54.73,
+    "p95": 106.63,
+    "p99": 174.91,
+    "max": 193.88
+  },
+  "uncorrectedMs": {
+    "n": 10000,
+    "min": 12.57,
+    "mean": 58.09,
+    "median": 54.32,
+    "p95": 110.12,
+    "p99": 173.83,
+    "max": 197.37
+  },
+  "atOrAbove1000": 0,
+  "over1000": 0,
+  "distinctBallsAtOrAbove1000": 0,
+  "clocks": [
+    {
+      "at": 1798143539765,
+      "offsetMs": 0.39,
+      "rttMs": 1.04
+    },
+    {
+      "at": 1798143563192,
+      "offsetMs": 0.24,
+      "rttMs": 0.92
+    },
+    {
+      "at": 1798143588968,
+      "offsetMs": -3.49,
+      "rttMs": 8.35
+    },
+    {
+      "at": 1798143614980,
+      "offsetMs": -1.43,
+      "rttMs": 7.8
+    },
+    {
+      "at": 1798143641045,
+      "offsetMs": 1.2,
+      "rttMs": 1.12
+    },
+    {
+      "at": 1798143666877,
+      "offsetMs": 1.09,
+      "rttMs": 0.85
+    },
+    {
+      "at": 1798143692468,
+      "offsetMs": 0.88,
+      "rttMs": 0.94
+    },
+    {
+      "at": 1798143718277,
+      "offsetMs": 0.31,
+      "rttMs": 0.89
+    },
+    {
+      "at": 1798143744059,
+      "offsetMs": 0.37,
+      "rttMs": 1.07
+    },
+    {
+      "at": 1798143770023,
+      "offsetMs": -0.53,
+      "rttMs": 0.89
+    },
+    {
+      "at": 1798143795696,
+      "offsetMs": -0.25,
+      "rttMs": 1.46
+    },
+    {
+      "at": 1798143821587,
+      "offsetMs": 1.49,
+      "rttMs": 0.91
+    },
+    {
+      "at": 1798143847634,
+      "offsetMs": 0.88,
+      "rttMs": 0.95
+    },
+    {
+      "at": 1798143873866,
+      "offsetMs": 1.04,
+      "rttMs": 1
+    },
+    {
+      "at": 1798143899694,
+      "offsetMs": 0.57,
+      "rttMs": 0.98
+    },
+    {
+      "at": 1798143925463,
+      "offsetMs": 0.48,
+      "rttMs": 0.88
+    },
+    {
+      "at": 1798143951470,
+      "offsetMs": -0.3,
+      "rttMs": 0.63
+    },
+    {
+      "at": 1798143977082,
+      "offsetMs": -0.07,
+      "rttMs": 1.24
+    },
+    {
+      "at": 1798144002502,
+      "offsetMs": 1.62,
+      "rttMs": 0.84
+    },
+    {
+      "at": 1798144027974,
+      "offsetMs": 1.46,
+      "rttMs": 0.85
+    },
+    {
+      "at": 1798144054142,
+      "offsetMs": 0.9,
+      "rttMs": 1.19
+    },
+    {
+      "at": 1798144057220,
+      "offsetMs": 1.18,
+      "rttMs": 0.95
+    }
+  ],
+  "uncertaintyMs": 10.29,
+  "resources": [
+    {
+      "metrics": {
+        "cpuPct": 1.85,
+        "peakRssMiB": 173.55,
+        "loopP99Ms": 21.53,
+        "loopMaxMs": 392.69
+      },
+      "peakPool": 3,
+      "peakBusy": 3
+    },
+    {
+      "metrics": {
+        "cpuPct": 2.05,
+        "peakRssMiB": 173.4,
+        "loopP99Ms": 21.27,
+        "loopMaxMs": 279.97
+      },
+      "peakPool": 3,
+      "peakBusy": 3
+    }
+  ],
+  "driver": {
+    "cpuPct": 0.7,
+    "peakRssMiB": 133.57,
+    "loopP99Ms": 20.32,
+    "loopMaxMs": 286.26
+  },
+  "freeLowMiB": 399,
+  "minSubs": 2,
+  "maxSubs": 2,
+  "afterClose": 0
+}

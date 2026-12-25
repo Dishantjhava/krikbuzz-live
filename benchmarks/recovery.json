@@ -1,0 +1,83 @@
+{
+  "pass": true,
+  "scenarios": [
+    {
+      "name": "reconnect 1",
+      "ms": 28.54,
+      "through": 3,
+      "missingPerFan": 2
+    },
+    {
+      "name": "reconnect 10",
+      "ms": 41.5,
+      "through": 6,
+      "missingPerFan": 2
+    },
+    {
+      "name": "reconnect 25",
+      "ms": 58.64,
+      "through": 9,
+      "missingPerFan": 2
+    },
+    {
+      "name": "reconnect 50",
+      "ms": 104.19,
+      "through": 12,
+      "missingPerFan": 2
+    },
+    {
+      "name": "arrival during replay",
+      "ms": 154.55,
+      "through": 16,
+      "missingPerFan": 2
+    },
+    {
+      "name": "subscriber restored",
+      "ms": 295.4,
+      "through": 17
+    },
+    {
+      "name": "publisher restored and acknowledged",
+      "ms": 154.57,
+      "through": 18
+    },
+    {
+      "name": "duplicate then successor",
+      "ms": 103.16,
+      "through": 19
+    },
+    {
+      "name": "paused reader resumed",
+      "ms": 31.12,
+      "through": 24,
+      "missingPerFan": 5
+    },
+    {
+      "name": "restart A with 25 reconnects",
+      "ms": 2697.35,
+      "through": 25,
+      "missingPerFan": 1
+    },
+    {
+      "name": "round boundary and switch A to B",
+      "ms": 30.83,
+      "through": 263,
+      "missingPerFan": 238
+    }
+  ],
+  "checks": {
+    "expected": 13200,
+    "received": 13200,
+    "applied": 13200,
+    "missing": 0,
+    "rawDuplicates": 0,
+    "suppressed": 0,
+    "duplicateApplied": 0,
+    "outOfOrder": 0,
+    "mismatch": 0,
+    "invalid": 0,
+    "unexpected": 0
+  },
+  "failures": 0,
+  "subscriptionsAfter": 0
+}

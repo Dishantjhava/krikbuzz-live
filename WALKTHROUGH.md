@@ -173,8 +173,9 @@ Separately, the ordinary live test used the background worker, ten local clients
 1. In the browser network panel, reload the page. Show the snapshot sequence, the matching `since` in the socket URL and `krikbuzz.v1`. Wait for several deliveries while switching views. Point out the absence of recurring match requests.
 2. Go offline, observe the retained score, wait for three or more deliveries and go online. Inspect replayed ball sequences and the final `synced` frame. The recovery count is measured from applied balls. The current score can move again immediately.
 3. Open `tests/fan.e2e.ts` to demonstrate a captured HTTP response held while the database advances. Show how the browser restores the prefix even during first load. The integration tests also exercise a real gateway restart and client fault injection.
+4. Open `benchmarks/live.json` beside [PERFORMANCE.md](PERFORMANCE.md). Explain the connection barrier, the client receipt timestamp, the isolated PostgreSQL history and why every latency sample matters. Separate the healthy run from fault injection and the optional capacity stages.
 
-### Eleven walkthrough questions
+### Fifteen walkthrough questions
 
 **1. Why start with HTTP?**
 
@@ -219,6 +220,31 @@ Separately, the ordinary live test used the background worker, ten local clients
 **11. Why can Redis lose the last ball?**
 
 **Simple.** Pub/Sub has no inbox for disconnected listeners. **Engineering.** Checks on subscriber recovery and an idle match-level timer compare the gateway target to PostgreSQL. Delayed Redis retries get deduplicated. The fallback can exceed one second.
+
+**12. How do you know the load test is fair?**
+
+**Simple.** We count every expected fan and ball. **Engineering.** Two independent processes share a schema and channel. The primary simulator runs continuously without waiting for client receipts. Compare the complete received payloads with independently queried committed rows and reject missing, duplicate, reordered or late messages.
+
+**13. How are latency and percentiles calculated?**
+
+**Simple.** Measure from when the database records a ball until the client receives it. **Engineering.** Estimate clock offset from round-trip midpoint samples. P95 and p99 are nearest ranks in sorted receipts. The maximum is the single slowest receipt. A strict per-receipt deadline requires inspecting that maximum.
+
+**14. How do database pooling and event-loop delay affect a fan?**
+
+**Simple.** A busy database or blocked server makes updates wait. **Engineering.** Pool connections are reused and released before socket waits. Replay admission protects ordinary queries. The loop histogram measures timer scheduling delay at 10 ms resolution. It includes sampling overhead and is separate from delivery latency.
+
+**15. What would you change for 100,000 fans?**
+
+**Simple.** Split spectators across machines and measure the limits under real traffic. **Engineering.** A WebSocket-aware balancer distributes long-lived connections. Budget TLS, file descriptors, per-socket memory, bandwidth and event-loop time. Additional gateways multiply Redis subscriptions and verification reads. Measure reconnect bursts, hot matches and database saturation independently before selecting a fleet size.
+
+### Combined review checklist
+
+- Confirm plain WebSocket clients receive only balls and the React subprotocol reports actual synchronization.
+- Inspect a browser network trace across navigation, offline recovery, tab restoration and a full refresh.
+- Compare the detailed scorecard, free hits, targets, required rate and delivery history before and after a round transition.
+- Confirm only temporary schemas, Redis namespaces and loopback ports are used by the load tools.
+- Compare the saved healthy, recovery and capacity reports against the documented commands and deadlines.
+- Keep the browser integration and load harness changes separate when approving the next two commits.
 
 ## Resume in the VS Code extension
 
