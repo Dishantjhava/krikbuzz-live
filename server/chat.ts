@@ -195,6 +195,7 @@ export function installChat(app: FastifyInstance, pool: Pool, secret: string, se
         return { message: rows[0]! };
       });
       if (saved.existing) return echo(saved.existing);
+      app.server.emit('chatCommitted', id);
       return reply.code(201).send(saved);
     },
   );

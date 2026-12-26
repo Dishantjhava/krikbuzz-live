@@ -8,7 +8,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': 'http://127.0.0.1:3100',
-      '^/ws(?:\\?|$)': { target: 'http://127.0.0.1:3100', ws: true },
+      '^/ws(?:/chat)?(?:\\?|$)': { target: 'http://127.0.0.1:3100', ws: true },
     },
   },
 });

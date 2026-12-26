@@ -119,3 +119,7 @@ Final local checks passed 103 Vitest tests across 13 files, all 13 Playwright te
 ## Day 4 · Milestone 1 · Moderated chat
 
 Codex verified the 711137a baseline with 103 Vitest and 13 Playwright tests. It checked the Cloudflare model contract and linked schema, implemented authenticated posting, public paged history, a database-clock rolling limit, a shared budget and strict classification. Test workers use an injected deterministic moderator. The focused API, chat and prediction run passed 21 tests including simultaneous cross-process requests. Credential presence was checked without reading values into the report. Available free quota and billing could not be established, so no live model inference was run.
+
+## Day 4 · Milestone 2 · Live chat
+
+Codex extended the existing upgrade handler with a separate chat cursor, shared room reads, Redis hints and database repair. The isolated tests use two processes, a loopback Redis proxy, delayed and rolled-back writes, dropped and repeated notifications, a paused join and a simulated full output buffer on one real socket. A TypeScript cleanup callback mismatch was corrected. A parallel run hit the existing free-memory guard during signup. With one Vitest worker the production build and 48 focused tests passed, retaining independent gateways and simultaneous requests.

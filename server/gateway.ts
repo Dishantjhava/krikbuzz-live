@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { WebSocketServer } from 'ws';
 import { LiveMatch } from './live.ts';
 import { ReplayBudget } from './replay.ts';
+import { ChatHub } from './chat-live.ts';
 
 type Options = { prefix?: string; origins?: string; heartbeatMs?: number; reconcileMs?: number };
 
@@ -37,6 +38,9 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     maxBufferedChunks: 32,
   });
   const rooms = new Map<string, LiveMatch>();
+  const chat = new ChatHub(pool, prefix);
+  app.server.on('chatCommitted', chat.notify);
+  let chatPending = 0;
   const budget = new ReplayBudget();
   const pending = new Set<Duplex>();
   let stopping = false;
@@ -51,7 +55,8 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     socket.on('error', () => socket.destroy());
     if (stopping || pending.size >= 1024) return reject(socket, 503);
     const url = req.url ?? '';
-    if (url.split('?', 1)[0] !== '/ws') return reject(socket, 404);
+    const path = url.split('?', 1)[0];
+    if (path !== '/ws' && path !== '/ws/chat') return reject(socket, 404);
     if (req.method !== 'GET' || req.headers.upgrade?.toLowerCase() !== 'websocket')
       return reject(socket, 400);
     const origin = req.headers.origin;
@@ -59,11 +64,11 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     if (
       url.length > 256 ||
       url.includes('#') ||
-      !url.startsWith('/ws?') ||
-      url.indexOf('?', 4) !== -1
+      !url.startsWith(path + '?') ||
+      url.indexOf('?', path.length + 1) !== -1
     )
       return reject(socket, 400);
-    const query = new URLSearchParams(url.slice('/ws?'.length));
+    const query = new URLSearchParams(url.slice(path.length + 1));
     const id = query.get('matchId');
     const since = query.get('since');
     if (
@@ -76,6 +81,30 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     )
       return reject(socket, 400);
 
+    if (path === '/ws/chat') {
+      if (chatPending >= 64) return reject(socket, 503);
+      chatPending++;
+      socket.pause();
+      pending.add(socket);
+      const timeout = setTimeout(() => socket.destroy(), 5000);
+      try {
+        const latest = await chat.boundary(id);
+        if (stopping || socket.destroyed) return;
+        if (latest === undefined) return reject(socket, 404);
+        if (Number(since) > latest) return reject(socket, 409);
+        server.handleUpgrade(req, socket, head, (ws) => {
+          chat.join(id, ws, Number(since));
+          socket.resume();
+        });
+      } catch {
+        reject(socket, 503);
+      } finally {
+        clearTimeout(timeout);
+        pending.delete(socket);
+        chatPending--;
+      }
+      return;
+    }
     socket.pause();
     pending.add(socket);
     let room = rooms.get(id);
@@ -127,7 +156,10 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
   let timer: NodeJS.Timeout;
   let sweep = Promise.resolve();
   function heartbeat() {
-    sweep = Promise.all(Array.from(rooms.values(), (room) => room.heartbeat())).then(() => {
+    sweep = Promise.all([
+      chat.heartbeat(),
+      ...Array.from(rooms.values(), (room) => room.heartbeat()),
+    ]).then(() => {
       if (!stopping) timer = setTimeout(heartbeat, interval);
     });
   }
@@ -135,6 +167,7 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
 
   app.addHook('preClose', async () => {
     stopping = true;
+    app.server.off('chatCommitted', chat.notify);
     clearTimeout(timer);
     for (const socket of pending) socket.destroy();
     const draining = Array.from(rooms.values(), (room) => room.shutdown());
@@ -145,6 +178,7 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
     }, 1000);
     await Promise.all([
       sweep,
+      chat.close(),
       ...draining,
       budget.drain(),
       new Promise<void>((resolve) => server.close(() => resolve())),
