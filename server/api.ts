@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import type { Socket } from 'node:net';
 import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import type { Pool } from 'pg';
@@ -11,6 +12,27 @@ export async function createApi(pool: Pool, secret: string) {
   const app = Fastify({
     bodyLimit: 16_384,
     logger: { level: 'warn', redact: ['req.headers.authorization', 'req.body'] },
+  });
+  // Browsers can preconnect without sending a request. Node's HTTP close
+  // can wait for these sockets even after idle keep-alives have drained.
+  const unused = new Set<Socket>();
+  let closing = false;
+  app.server.on('connection', (socket) => {
+    if (closing) return socket.destroy();
+    unused.add(socket);
+    function release() {
+      unused.delete(socket);
+      socket.off('close', release);
+      socket.off('data', release);
+    }
+    socket.once('close', release);
+    socket.once('data', release);
+  });
+  app.addHook('preClose', async () => {
+    closing = true;
+    for (const socket of unused) {
+      if (socket.bytesRead === 0) socket.destroy();
+    }
   });
   await app.register(jwt, { secret });
   await app.register(rateLimit, { global: false });

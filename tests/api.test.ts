@@ -1,7 +1,54 @@
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { createConnection } from 'node:net';
 import { it, expect } from 'vitest';
 import { createApi } from '../server/api.ts';
 import { testDatabase } from './db.ts';
+
+it('drains an active HTTP response without waiting for an unused browser preconnect', async () => {
+  const db = await testDatabase();
+  const app = await createApi(db.pool, randomBytes(40).toString('hex'));
+  let entered!: () => void, finish!: () => void;
+  const active = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  app.get('/in-flight', async () => {
+    entered();
+    await gate;
+    return 'complete';
+  });
+  app.addHook('preClose', async () => {
+    finish();
+  });
+  const url = await app.listen({ host: '127.0.0.1', port: 0 });
+  const accepted = once(app.server, 'connection');
+  const idle = createConnection(Number(new URL(url).port), '127.0.0.1');
+  try {
+    await accepted;
+    const response = fetch(url + '/in-flight').then((res) => res.text());
+    await active;
+    let forced = false;
+    const guard = setTimeout(() => {
+      forced = true;
+      idle.destroy();
+    }, 1500);
+    try {
+      await app.close();
+      expect(await response).toBe('complete');
+      expect(forced).toBe(false);
+    } finally {
+      clearTimeout(guard);
+    }
+  } finally {
+    finish();
+    idle.destroy();
+    await app.close();
+    await db.close();
+  }
+});
 
 it('checks identity and current role, and returns the official match and replay contracts', async () => {
   const db = await testDatabase();
