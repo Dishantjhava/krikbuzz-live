@@ -1,4 +1,6 @@
 import { createServer } from 'node:net';
+import { execFileSync } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -554,5 +556,124 @@ withMatch(
           document.querySelector('.rankings li div')!.clientWidth,
       ),
     ).toBe(true);
+  },
+);
+
+withMatch(
+  'measures visible settlement and isolates delayed personal responses across accounts',
+  async ({ page, demo }) => {
+    const started = new Date().toISOString();
+    await loginFan(page, demo, 'First fan');
+    await pick(page, 0);
+    await demo.play(0, 0, 0, 0, 0, 0, 'Wd', 0, 0, 0, 0, 0, 0);
+    await expect(page.locator('.picks-history')).toContainText('Locked');
+    await page.evaluate(() => {
+      const timing: Record<string, number> = {};
+      Object.assign(window, { timing });
+      const observer = new MutationObserver(() => {
+        for (const [key, selector, needle] of [
+          ['board', '.rankings ol', 'First fan'],
+          ['mine', '.my-rank', '#1'],
+          ['award', '.picks-history', 'Correct +10'],
+        ] as const) {
+          if (
+            timing[key] === undefined &&
+            document.querySelector(selector)?.textContent?.includes(needle)
+          ) {
+            timing[key] = 0;
+            requestAnimationFrame(() => {
+              timing[key] = Date.now();
+            });
+          }
+        }
+      });
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    const began = Date.now();
+    await demo.settle();
+    const returned = Date.now();
+    await page.waitForFunction(() =>
+      ['board', 'mine', 'award'].every((k) => (window as any).timing[k] > 0),
+    );
+    const timing = await page.evaluate(() => (window as any).timing as Record<string, number>);
+    const sample = {
+      drainMs: returned - began,
+      boardMs: timing.board! - returned,
+      ownMs: timing.mine! - returned,
+      receiptMs: timing.award! - returned,
+    };
+    console.log(
+      'First animation frame after DOM update relative to settlement drain return',
+      sample,
+    );
+    await expect(page.locator('.my-rank')).toContainText('#1 · 10 pts');
+    // Hold actual response bodies after they arrive, through logout and a different login.
+    await page.evaluate(() => {
+      const original = window.fetch;
+      const held: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      Object.assign(window, { held, release });
+      const old = sessionStorage.getItem('token');
+      window.fetch = async (input, init) => {
+        const res = await original(input, init);
+        if (
+          new Headers(init?.headers).get('authorization') === 'Bearer ' + old &&
+          String(input).includes('/api/matches/')
+        ) {
+          const copy = new Response(await res.text(), { status: res.status });
+          held.push(String(input));
+          await gate;
+          return copy;
+        }
+        return res;
+      };
+    });
+    await page.getByRole('link', { name: 'Scorecard', exact: true }).click();
+    await page.getByRole('link', { name: 'Predict', exact: true }).click();
+    await page.waitForFunction(() =>
+      ['predictions', 'leaderboard'].every((path) =>
+        (window as any).held.some((url: string) => url.includes(path)),
+      ),
+    );
+    await page.locator('button.account').click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.locator('button.account').click();
+    await page.getByText('New here? Create account').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name').fill('Second fan');
+    await dialog.getByLabel('Email').fill('second@example.test');
+    await dialog.getByLabel('Password').fill(randomBytes(18).toString('hex'));
+    await dialog.getByRole('button', { name: 'Create account', exact: true }).click();
+    await expect(page.locator('.my-rank')).toContainText('Unranked');
+    await page.evaluate(async () => {
+      (window as any).release();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect(page.locator('.picks-history')).toHaveCount(0);
+    await expect(page.locator('.my-rank')).toContainText('Unranked');
+    await expect(page.locator('.rankings ol')).toContainText('First fan');
+    if (process.env.DAY3_BROWSER_REPORT === '1') {
+      const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+      const report = {
+        started,
+        revision: git('rev-parse', 'HEAD'),
+        uncommittedFixture: !!git('status', '--porcelain', 'tests/fan.e2e.ts'),
+        browser: page.context().browser()?.version(),
+        samples: 1,
+        boundary:
+          'Local Date.now from settlement drain return to first animation frame following DOM change. Excludes paint and public network.',
+        ...sample,
+        delayedAccountIsolation: true,
+      };
+      await mkdir('benchmarks/day3', { recursive: true });
+      await writeFile(
+        'benchmarks/day3/browser-' + started.replace(/\D/g, '') + '.json',
+        JSON.stringify(report, null, 2) + '\n',
+        { flag: 'wx' },
+      );
+    }
   },
 );

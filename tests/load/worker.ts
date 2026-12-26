@@ -6,7 +6,8 @@ import { startOutbox } from '../../server/outbox.ts';
 import { redisPublisher } from '../../server/publication.ts';
 import { measure } from './metrics.ts';
 import { Fan } from '../../server/replay.ts';
-import { startSettlement } from '../../server/settlement.ts';
+import { settleNext, startSettlement } from '../../server/settlement.ts';
+import { probe } from './probe.ts';
 
 const schema = process.env.LOAD_SCHEMA ?? '';
 if (!process.send || !/^test_[a-f0-9]{32}$/.test(schema)) throw Error('Missing isolated schema');
@@ -15,15 +16,24 @@ const pool = new Pool({
   options: '-c search_path=' + schema,
   connectionTimeoutMillis: 5000,
 });
+const mode = process.env.LOAD_MODE;
+const samples = mode === 'day3' || mode === 'checkpoint' ? probe(pool) : undefined;
 const app = await createApi(pool, process.env.JWT_SECRET!);
 const prefix = 'load:' + schema;
 installGateway(app, pool, { prefix });
 const address = await app.listen({ host: '127.0.0.1', port: 0 });
 const publisher = redisPublisher(() => {}, prefix, process.env.LOAD_PUBLISH_URL);
 const stopOutbox = startOutbox(pool, publisher.publish, app.log);
-const stopSettlement = startSettlement(pool, (message) => app.log.warn(message));
+const stopSettlement =
+  mode === 'checkpoint'
+    ? async () => {}
+    : startSettlement(pool, (message) => app.log.warn(message));
+if (mode === 'checkpoint')
+  process.on('message', async (msg) => {
+    if (msg === 'page') process.send?.({ signal: String(await settleNext(pool)) });
+  });
 const stopSimulator =
-  process.env.LOAD_MODE === 'live'
+  mode === 'live' || mode === 'day3'
     ? startSimulator(pool, () => {
         process.exitCode = 1;
       })
@@ -59,6 +69,10 @@ function sample() {
 }
 const timer = setInterval(sample, 500);
 sample();
+if (samples)
+  process.on('message', (msg) => {
+    if (msg === 'measure') process.send?.({ samples: samples() });
+  });
 let stopping = false;
 async function stop() {
   if (stopping) return;

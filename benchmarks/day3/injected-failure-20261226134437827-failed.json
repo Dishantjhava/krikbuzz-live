@@ -1,0 +1,17 @@
+{
+  "name": "injected-failure",
+  "started": "2026-12-26T13:44:37.827Z",
+  "revision": "b6e1d77ae0d7d438c618666d60f2fb3b534e7fc9",
+  "uncommittedHarness": true,
+  "sourceSha256": "27aa0192a280cf34c031e0fe4e646de1391653e0e1ec07489ece43ae3783e166",
+  "node": "v24.14.1",
+  "os": "Windows_NT 10.0.26300",
+  "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+  "ramMiB": 15805,
+  "freeBeforeMiB": 1292,
+  "postgres": "17.12",
+  "redis": "7.4.12",
+  "pass": false,
+  "failure": "check:intentional cleanup probe after a committed delivery",
+  "cleanup": { "schemaGone": true, "subscribers": 0, "watermark": 0 }
+}

@@ -29,6 +29,10 @@ export async function save(name: string, report: unknown) {
 }
 
 export class Client {
+  constructor(
+    readonly protocol?: string,
+    private control?: (event: any, at: number) => void,
+  ) {}
   socket?: WebSocket;
   cursor = 0;
   unexpected = 0;
@@ -42,7 +46,7 @@ export class Client {
   async connect(base: string) {
     this.attempts++;
     const start = performance.now();
-    const socket = new WebSocket(base + '/ws?matchId=demo&since=' + this.cursor, {
+    const socket = new WebSocket(base + '/ws?matchId=demo&since=' + this.cursor, this.protocol, {
       handshakeTimeout: 6000,
     });
     this.socket = socket;
@@ -55,6 +59,7 @@ export class Client {
       const at = epoch();
       try {
         const event = JSON.parse(raw.toString());
+        if (this.control && event.type !== 'ball') return this.control(event, at);
         if (event.type !== 'ball' || event.matchId !== 'demo' || !Number.isSafeInteger(event.seq))
           throw Error();
         this.receipts.push({ event, at });
@@ -140,7 +145,7 @@ export function correct(c: ReturnType<typeof compare>) {
 }
 
 export async function rig(
-  mode: 'live' | 'faults' | 'capacity',
+  mode: 'live' | 'faults' | 'capacity' | 'day3' | 'checkpoint',
   urls?: { subscriber: string; publisher: string },
 ) {
   const { url } = localConfig();
@@ -177,8 +182,13 @@ export async function rig(
       connections: 0,
       busy: 0,
       metrics: undefined as ReturnType<ReturnType<typeof measure>> | undefined,
+      samples: undefined as ReturnType<ReturnType<typeof import('./probe.ts').probe>> | undefined,
     };
     child.on('message', (msg: any) => {
+      if (msg.samples) {
+        state.samples = msg.samples;
+        return;
+      }
       if (msg.signal) {
         state.signal = msg.signal;
         return;
@@ -232,7 +242,7 @@ export async function rig(
     await Promise.all(group.map((c, i) => c.connect(address(offset + i))));
   }
   async function tick() {
-    if (mode === 'live') throw Error('Manual ticks disabled');
+    if (mode === 'live' || mode === 'day3') throw Error('Manual ticks disabled');
     await db.pool.query('UPDATE matches SET next_due=now()');
     const ball = await advance(db.pool);
     if (!ball) throw Error('No committed ball');

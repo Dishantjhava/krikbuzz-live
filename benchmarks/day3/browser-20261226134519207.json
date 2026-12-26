@@ -1,0 +1,13 @@
+{
+  "started": "2026-12-26T13:45:19.207Z",
+  "revision": "b6e1d77ae0d7d438c618666d60f2fb3b534e7fc9",
+  "uncommittedFixture": true,
+  "browser": "160.0.8195.44",
+  "samples": 1,
+  "boundary": "Local Date.now from settlement drain return to first animation frame following DOM change. Excludes paint and public network.",
+  "drainMs": 26,
+  "boardMs": 115,
+  "ownMs": 396,
+  "receiptMs": 1146,
+  "delayedAccountIsolation": true
+}

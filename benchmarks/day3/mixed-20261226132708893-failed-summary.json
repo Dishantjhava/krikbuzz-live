@@ -1,0 +1,265 @@
+{
+  "name": "mixed",
+  "started": "2026-12-26T13:27:08.893Z",
+  "revision": "b6e1d77ae0d7d438c618666d60f2fb3b534e7fc9",
+  "uncommittedHarness": true,
+  "sourceSha256": "27aa0192a280cf34c031e0fe4e646de1391653e0e1ec07489ece43ae3783e166",
+  "node": "v24.14.1",
+  "os": "Windows_NT 10.0.26300",
+  "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+  "ramMiB": 15805,
+  "freeBeforeMiB": 1520,
+  "postgres": "17.12",
+  "redis": "7.4.12",
+  "connected": 50,
+  "subscribers": 2,
+  "perGateway": [25, 25],
+  "protocols": [5, 5, 40],
+  "durationSec": 472.54,
+  "generated": 117,
+  "acknowledged": 117,
+  "peakPendingSample": 1,
+  "lowMiB": 167,
+  "clocks": [
+    { "at": 1798291635930, "offsetMs": 0.88, "rttMs": 1.38 },
+    { "at": 1798291659316, "offsetMs": 0.71, "rttMs": 1.55 },
+    { "at": 1798291684945, "offsetMs": -0.09, "rttMs": 1.31 },
+    { "at": 1798291710543, "offsetMs": 2.6, "rttMs": 1.57 },
+    { "at": 1798291736350, "offsetMs": 2.05, "rttMs": 1.44 },
+    { "at": 1798291762014, "offsetMs": 1.56, "rttMs": 1.66 },
+    { "at": 1798291787828, "offsetMs": 1.79, "rttMs": 2.01 },
+    { "at": 1798291813448, "offsetMs": -0.03, "rttMs": 1.56 },
+    { "at": 1798291839565, "offsetMs": 0.1, "rttMs": 2.05 },
+    { "at": 1798291865266, "offsetMs": -0.08, "rttMs": 1.82 },
+    { "at": 1798291891111, "offsetMs": -0.48, "rttMs": 1.42 },
+    { "at": 1798291916673, "offsetMs": 2.76, "rttMs": 2.87 },
+    { "at": 1798292108216, "offsetMs": -5459.02, "rttMs": 7 }
+  ],
+  "delivered": {
+    "pass": false,
+    "checks": {
+      "expected": 5850,
+      "received": 5850,
+      "applied": 5850,
+      "missing": 0,
+      "rawDuplicates": 0,
+      "suppressed": 0,
+      "duplicateApplied": 0,
+      "outOfOrder": 0,
+      "mismatch": 0,
+      "invalid": 0,
+      "unexpected": 0
+    },
+    "issues": [
+      { "client": null, "seq": 117, "reason": "generation gap" },
+      {
+        "reason": "receipt deadline or clock",
+        "clientsInclusive": "0-49",
+        "sequencesInclusive": "1-117",
+        "count": 5850
+      }
+    ],
+    "marginMs": 5466.28,
+    "rawMs": {
+      "n": 5850,
+      "min": 18.08,
+      "mean": 118.35,
+      "median": 68.62,
+      "p95": 114.79,
+      "p99": 179.17,
+      "max": 5741.17
+    },
+    "latencyMs": {
+      "n": 5850,
+      "min": 20.84,
+      "mean": 72.69,
+      "median": 69.46,
+      "p95": 115.56,
+      "p99": 179.27,
+      "max": 282.15
+    },
+    "worst": { "client": 49, "seq": 117, "ms": 282.15 },
+    "maxGap": { "seq": 117, "ms": 164214 },
+    "cutoffMs": {
+      "n": 2800,
+      "min": 25.34,
+      "mean": 77.85,
+      "median": 70.84,
+      "p95": 117.98,
+      "p99": 280.43,
+      "max": 282.15
+    },
+    "settlementMs": {
+      "n": 2700,
+      "min": 25.34,
+      "mean": 73.82,
+      "median": 71.03,
+      "p95": 116.34,
+      "p99": 178.24,
+      "max": 180.04
+    },
+    "cutoffGapMs": {
+      "n": 55,
+      "min": 2508,
+      "mean": 5509.47,
+      "median": 2553,
+      "p95": 2658,
+      "p99": 164214,
+      "max": 164214
+    },
+    "settlementGapMs": {
+      "n": 54,
+      "min": 2508,
+      "mean": 2576.56,
+      "median": 2580.5,
+      "p95": 2656,
+      "p99": 2681,
+      "max": 2681
+    }
+  },
+  "requestsMs": {
+    "offer": {
+      "n": 800,
+      "min": 16.85,
+      "mean": 64.25,
+      "median": 60.45,
+      "p95": 114.3,
+      "p99": 158.85,
+      "max": 173.28
+    },
+    "accepted": {
+      "n": 740,
+      "min": 21.7,
+      "mean": 55.94,
+      "median": 54.15,
+      "p95": 86.57,
+      "p99": 110.7,
+      "max": 114.63
+    },
+    "receipt": {
+      "n": 740,
+      "min": 7.34,
+      "mean": 22.3,
+      "median": 21.82,
+      "p95": 34.84,
+      "p99": 38.6,
+      "max": 40.98
+    },
+    "duplicate": {
+      "n": 114,
+      "min": 13.7,
+      "mean": 32.06,
+      "median": 21.43,
+      "p95": 62.71,
+      "p99": 145.75,
+      "max": 145.84
+    },
+    "late": {
+      "n": 57,
+      "min": 59.82,
+      "mean": 89.18,
+      "median": 83.73,
+      "p95": 131.18,
+      "p99": 132.57,
+      "max": 132.57
+    },
+    "personal": {
+      "n": 720,
+      "min": 5.76,
+      "mean": 10.1,
+      "median": 9.22,
+      "p95": 14.63,
+      "p99": 34.55,
+      "max": 49.41
+    },
+    "outcome": {
+      "n": 666,
+      "min": 5.73,
+      "mean": 10.06,
+      "median": 8.94,
+      "p95": 14.07,
+      "p99": 37.72,
+      "max": 88.06
+    }
+  },
+  "bursts": [
+    { "size": 37, "elapsedMs": 129.13, "requestsPerSec": 286.54 },
+    { "size": 37, "elapsedMs": 92.79, "requestsPerSec": 398.73 },
+    { "size": 37, "elapsedMs": 93.91, "requestsPerSec": 394 },
+    { "size": 37, "elapsedMs": 77.15, "requestsPerSec": 479.57 },
+    { "size": 37, "elapsedMs": 57.66, "requestsPerSec": 641.65 },
+    { "size": 37, "elapsedMs": 60.8, "requestsPerSec": 608.52 },
+    { "size": 37, "elapsedMs": 61.87, "requestsPerSec": 598.03 },
+    { "size": 37, "elapsedMs": 77.27, "requestsPerSec": 478.83 },
+    { "size": 37, "elapsedMs": 88.08, "requestsPerSec": 420.09 },
+    { "size": 37, "elapsedMs": 58.35, "requestsPerSec": 634.15 },
+    { "size": 37, "elapsedMs": 70.47, "requestsPerSec": 525.02 },
+    { "size": 37, "elapsedMs": 65.06, "requestsPerSec": 568.66 },
+    { "size": 37, "elapsedMs": 73.17, "requestsPerSec": 505.66 },
+    { "size": 37, "elapsedMs": 69.35, "requestsPerSec": 533.53 },
+    { "size": 37, "elapsedMs": 61.73, "requestsPerSec": 599.38 },
+    { "size": 37, "elapsedMs": 64.3, "requestsPerSec": 575.41 },
+    { "size": 37, "elapsedMs": 54.55, "requestsPerSec": 678.25 },
+    { "size": 37, "elapsedMs": 53.79, "requestsPerSec": 687.9 },
+    { "size": 37, "elapsedMs": 71.54, "requestsPerSec": 517.22 },
+    { "size": 37, "elapsedMs": 44.96, "requestsPerSec": 822.99 }
+  ],
+  "errors": [],
+  "cutoffs": 19,
+  "boardFrames": 760,
+  "syncFrames": 45,
+  "oracle": {
+    "picks": 740,
+    "awards": 666,
+    "pending": 74,
+    "voids": 0,
+    "bucketPairs": 9,
+    "completed": 18,
+    "partial": 0,
+    "extras": 13,
+    "settlementMs": {
+      "n": 18,
+      "min": 45.46,
+      "mean": 135.4,
+      "median": 129.22,
+      "p95": 283.43,
+      "p99": 283.43,
+      "max": 283.43
+    }
+  },
+  "boardAfterCompletionMs": [
+    {
+      "n": 360,
+      "min": 21.51,
+      "mean": 511.24,
+      "median": 553.86,
+      "p95": 972.1,
+      "p99": 972.78,
+      "max": 972.91
+    },
+    {
+      "n": 360,
+      "min": 23.23,
+      "mean": 535.61,
+      "median": 582.44,
+      "p95": 989.79,
+      "p99": 990.28,
+      "max": 990.4
+    }
+  ],
+  "ownAfterCompletionMs": {
+    "n": 720,
+    "min": 162.46,
+    "mean": 1102.5,
+    "median": 1082.79,
+    "p95": 1689.24,
+    "p99": 1879.09,
+    "max": 1990.08
+  },
+  "missingRevisions": [],
+  "pass": false,
+  "failure": "check:mixed live acceptance",
+  "cleanup": { "schemaGone": true, "subscribers": 0, "watermark": 0 },
+  "rawSha256": "d764721aefe1b5a247c0c7fc10fb7d7ed94906f81b1a6ac5b33f278e35374dfd",
+  "note": "All 5850 clock flags encoded as one range. Windows Kernel-Power recorded sleep and wake during this run. Safety stop below 256 MiB. No acceptance waiver."
+}
