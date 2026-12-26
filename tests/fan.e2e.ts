@@ -1,5 +1,5 @@
 import { createServer } from 'node:net';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
@@ -18,6 +18,7 @@ import { createRedisClient } from '../server/redis.ts';
 import { transaction } from '../server/database.ts';
 
 type Demo = {
+  secondGateway: () => Promise<string>;
   seedPicks: (count: number) => Promise<void>;
   settle: () => Promise<void>;
   url: string;
@@ -34,6 +35,7 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
     const secret = randomBytes(48).toString('hex');
     const redis = createRedisClient(() => {});
     let app = await createApi(db.pool, secret);
+    let second: ChildProcess | undefined;
     const temp = createServer();
     temp.listen(0, '127.0.0.1');
     await once(temp, 'listening');
@@ -104,6 +106,25 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
         while (await settleNext(db.pool)) {}
       }
       await use({
+        async secondGateway() {
+          second = fork(new URL('./load/worker.ts', import.meta.url), [], {
+            execArgv: ['--import', 'tsx'],
+            env: {
+              ...process.env,
+              LOAD_MODE: 'browser',
+              LOAD_SCHEMA: db.schema,
+              WS_ALLOWED_ORIGINS: url,
+              JWT_SECRET: secret,
+            },
+          });
+          const [{ address }] = await Promise.race([
+            once(second, 'message'),
+            once(second, 'exit').then(() => {
+              throw Error('Second gateway stopped before startup');
+            }),
+          ]);
+          return address.replace('http:', 'ws:');
+        },
         url,
         play,
         restart,
@@ -116,6 +137,13 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
         },
       });
     } finally {
+      if (second && second.exitCode === null && second.signalCode === null) {
+        const closed = once(second, 'exit');
+        if (second.connected) second.send('stop');
+        const timer = setTimeout(() => second?.kill(), 6000);
+        await closed;
+        clearTimeout(timer);
+      }
       await app.close();
       redis.destroy();
       await db.close();
@@ -385,10 +413,11 @@ async function pick(page: Page, index: number) {
   await expect(page.locator('.pick-confirm')).toBeVisible();
 }
 async function capture(page: Page, name: string) {
-  if (process.env.CAPTURE_PREDICTIONS === '1') {
+  const capture = process.env.CAPTURE_PREDICTIONS;
+  if (capture === '1' || capture === 'review') {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
-      path: 'playwright-report/day3/' + name + '.png',
+      path: 'playwright-report/day3/' + (capture === 'review' ? 'review-' : '') + name + '.png',
       fullPage: true,
       animations: 'disabled',
     });
@@ -414,6 +443,12 @@ withMatch(
     await expect(page.getByText('Join to predict')).toBeVisible();
     expect(snapshots).toBe(1);
     await loginFan(page, demo, 'LongName'.repeat(8));
+    await expect(page.locator('.total')).toHaveText('57/1(9.0 ov)');
+    await expect(page.locator('.over')).toContainText('This over');
+    await expect(page.locator('.over')).toContainText('1 run');
+    await expect(page.locator('.pick-target')).toContainText('Over 11');
+    const submit = page.getByRole('button', { name: 'Submit prediction' });
+    await expect(submit).toBeDisabled();
     for (const width of [320, 375, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 840 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -422,6 +457,7 @@ withMatch(
       expect(
         (await page.locator('.choices button').first().boundingBox())!.height,
       ).toBeGreaterThanOrEqual(44);
+      expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       if (width === 390) await capture(page, 'mobile-offer');
     }
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -430,7 +466,9 @@ withMatch(
     await page.keyboard.press('Space');
     await expect(button).toHaveAttribute('aria-pressed', 'true');
     await expect(button).toBeFocused();
+    await expect(submit).toBeEnabled();
     await page.getByText('Submit prediction').dblclick();
+    await expect(page.getByRole('status').filter({ hasText: 'Prediction accepted' })).toBeVisible();
     await expect(page.locator('.pick-confirm')).toContainText('6–10');
     await page.reload();
     await expect(page.locator('.pick-confirm')).toContainText('6–10');
@@ -556,6 +594,103 @@ withMatch(
           document.querySelector('.rankings li div')!.clientWidth,
       ),
     ).toBe(true);
+  },
+);
+
+withMatch(
+  'two tied fans converge via a different gateway after a no-ball cutoff and offline settlement',
+  async ({ page, context, browser, demo }) => {
+    const gateway = await demo.secondGateway();
+    // Route the next real socket like a load balancer, preserving the URL path and protocols.
+    await page.addInitScript((destination) => {
+      const Native = window.WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          const target = new URL(url);
+          if (sessionStorage.getItem('switchGateway')) target.host = new URL(destination).host;
+          super(target, protocols);
+          Object.assign(window, { activeSocket: this });
+        }
+      };
+    }, gateway);
+    const sockets: string[] = [];
+    page.on('websocket', (socket) => sockets.push(socket.url()));
+    const other = await browser.newPage();
+    try {
+      await loginFan(page, demo, 'Fan A');
+      await loginFan(other, demo, 'Fan B');
+      await Promise.all([pick(page, 0), pick(other, 0)]);
+      await page.reload();
+      await expect(page.locator('.pick-confirm')).toContainText('Saved');
+      await demo.play(0, 0, 0, 0, 0, 0, 'Nb');
+      await expect(page.locator('.picks-history')).toContainText('Locked');
+      await expect(page.locator('.pick-target')).toContainText('Over 12');
+      const signup = await page.request.post(demo.url + '/api/auth/signup', {
+        data: {
+          name: 'Late fan',
+          email: 'late@example.test',
+          password: randomBytes(18).toString('hex'),
+        },
+      });
+      expect(signup.status()).toBe(201);
+      const late = await page.request.post(demo.url + '/api/matches/demo/predictions', {
+        data: { innings: 1, over: 11, bucket: '0-5' },
+        headers: {
+          Authorization: 'Bearer ' + (await signup.json()).token,
+          'X-Prediction-Round': '1',
+        },
+      });
+      expect(late.status()).toBe(409);
+      expect((await late.json()).code).toBe('WINDOW_CLOSED');
+      await page.evaluate(() => sessionStorage.setItem('switchGateway', '1'));
+      await context.setOffline(true);
+      await expect(page.locator('.pick-status')).toContainText('Offline');
+      await demo.play(0, 0, 0, 0, 0, 0);
+      await demo.settle();
+      await expect(other.locator('.my-rank')).toContainText('#1 · 10 pts');
+      await context.setOffline(false);
+      await expect(page.locator('.badge')).toHaveText('Live');
+      expect(sockets.at(-1)).toBe(gateway + '/ws?matchId=demo&since=62');
+      await expect.poll(demo.subscriptions).toBe(2);
+      for (const viewer of [page, other]) {
+        await expect(viewer.locator('.total')).toHaveText('58/1(11.0 ov)');
+        await expect(viewer.locator('.picks-history')).toContainText('Correct +10');
+        await expect(viewer.locator('.my-rank')).toContainText('#1 · 10 pts');
+        await expect(viewer.locator('.place')).toHaveText(['1', '1']);
+        await expect(viewer.locator('.pick-target')).toContainText('Over 12');
+      }
+      expect(await page.locator('.rankings ol').innerText()).toBe(
+        await other.locator('.rankings ol').innerText(),
+      );
+      await page.setViewportSize({ width: 390, height: 844 });
+      await capture(page, 'mobile-over12');
+      await pick(page, 1);
+      await demo.play('Nb');
+      await expect(page.locator('.picks-history')).toContainText('Locked');
+      await expect(page.locator('.pick-target')).toContainText('Over 13');
+      // A legal dot consumes the free hit before the remaining wickets.
+      await demo.play(0, ...Array<'W'>(19).fill('W'), 0);
+      await expect(page.locator('.rankings')).toContainText('Round 2');
+      await expect(page.locator('.rankings')).toContainText('first settled picks');
+      await page.evaluate(async () => {
+        const data = JSON.stringify({
+          type: 'leaderboard',
+          matchId: 'demo',
+          round: 1,
+          version: 40,
+          entries: [{ name: 'Stale fan', rank: 1, points: 10, predictions: 1, correct: 1 }],
+          more: false,
+          me: null,
+        });
+        (window as any).activeSocket.dispatchEvent(new MessageEvent('message', { data }));
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      await expect(page.locator('.rankings')).toContainText('first settled picks');
+      await expect(page.locator('.rankings')).not.toContainText('Stale fan');
+      await expect(page.locator('.badge')).toHaveText('Live');
+    } finally {
+      await other.close();
+    }
   },
 );
 

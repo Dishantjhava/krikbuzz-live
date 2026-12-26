@@ -183,3 +183,41 @@ WebSocket clients opting into `krikbuzz.v2` also receive a public top-ten `leade
 Open **Predict** or `/#predict`. Choose a runs bucket and submit once. The match remains visible above the offer. Sign in to see your recent picks and own rank. The leaderboard is public. On mobile use **Ranks ↓** to jump to it. Use **Show more** for additional participants. New rounds reset standings.
 
 `GET /api/matches/demo/predictions` returns the snapshot head, current offer (or null) and up to four recent picks belonging only to the verified caller. Without a token recent is empty. Startup applies migration 005 for this lookup. Browser tests use controlled fixtures. Set `CAPTURE_PREDICTIONS=1` before `npm run test:browser` to write review screenshots under ignored `playwright-report/day3/`.
+
+## Day 3, Milestones 5 and 6 · Verify predictions on Windows
+
+For a fresh checkout start Docker Desktop, install Node 24 and run these PowerShell commands in the project root. On an existing install keep the original `.env` and database volume. Startup serializes migrations, applies missing filenames once and preserves the demo snapshot. No migration was added for these milestones.
+
+```powershell
+npm.cmd ci
+npm.cmd run setup
+docker compose ps
+npm.cmd run dev
+```
+
+Open `http://localhost:3000/#predict`. For isolated checks only Docker PostgreSQL and Redis need to stay running. Skip the dev command when project ports are busy. The test processes bind their own loopback ports. With an existing Chrome installation in the standard Windows location run the commands below. Alternatively install Chromium with `npx.cmd playwright install chromium` and leave CHROMIUM_PATH unset.
+
+```powershell
+$env:CHROMIUM_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+npm.cmd test
+$env:CAPTURE_PREDICTIONS = 'review'
+npm.cmd run test:browser
+Remove-Item Env:CAPTURE_PREDICTIONS
+.\node_modules\.bin\prettier.cmd --check .
+git diff --check
+```
+
+The browser script runs `tsc --noEmit`, the production Vite build and Playwright. The review flag saves four ignored PNGs under `playwright-report/day3/review-*.png`. See the [two-account demonstration](WALKTHROUGH.md#day-3--recovery-demonstration) and [Day 3 performance report](PERFORMANCE.md#day-3--predictions-and-standings).
+
+Run the following optional measurements **one at a time** on a local test installation. Keep the laptop awake, allow about nine minutes for each live run and avoid concurrent builds. Each run writes a new file under `benchmarks/day3/`. Keep the Day 2 scripts separate because they use fixed report names.
+
+```powershell
+npm.cmd run test:day3:plain
+npm.cmd run test:day3:mixed
+npm.cmd run test:day3:faults
+$env:DAY3_BROWSER_REPORT = '1'
+.\node_modules\.bin\playwright.cmd test --grep 'measures visible settlement'
+Remove-Item Env:DAY3_BROWSER_REPORT
+```
+
+For a separate cleanup check run `node --import tsx tests/load/cleanup.ts`. It deliberately exits 1 after a committed delivery. Check the latest injected-failure report for the intentional reason, `schemaGone: true`, zero subscribers and zero watermark. All other acceptance failures also exit unsuccessfully. Keep their reports when investigating.

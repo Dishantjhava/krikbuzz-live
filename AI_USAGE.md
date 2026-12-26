@@ -107,3 +107,11 @@ The full repeat passed with 10,000 of 10,000 matching callbacks. The deliberate 
 ## Day 3 · Shutdown correction during integration review
 
 The first integration run passed 102 Vitest tests but two of 13 Chrome tests timed out during server restart or teardown. Codex repeated both scenarios four times, reproduced a stall and observed an open connection with no bytes read or written after WebSocket shutdown. A focused TCP regression failed on the original server. Codex changed Fastify shutdown to release unused preconnections while preserving active HTTP responses. The regression, related gateway and replay checks passed (39 tests) and both affected browser scenarios passed four consecutive repetitions each. No timeouts were extended. The M5 load results precede this lifecycle fix.
+
+## Day 3, Milestone 6 · Integration and walkthrough · 26 December 2026 IST
+
+Codex reviewed the existing admission, settlement, migration, replay and privacy checks. It extended Playwright to route a real v2 reconnect to a second process on loopback while keeping authenticated HTTP on the original origin. The fixture controls deliveries and settlement. It checks tied users, a third fan's late submission, an offline award, a first-delivery no-ball, a delayed old-round frame and the opening-wide screenshots. The two focused browser checks passed. The separate account-switch fixture delays private HTTP responses after they arrive.
+
+Codex wrote the reproduction instructions, measurement boundaries, limitations and interview prompts. Review images stay in ignored output. The only runtime change was the separately committed shutdown correction. Roles, design and migrations stayed unchanged. Dishant's earlier manual check is separate from this automated evidence. Push and deployed-link verification remain pending.
+
+Final local checks passed 103 Vitest tests across 13 files, all 13 Playwright tests, type checking, Vite build and Prettier. Codex inspected four review screenshots, verified the original Day 2 benchmark hashes and observed zero isolated PostgreSQL schemas, temporary Redis channels or test watermarks after the suite. Both Compose services were healthy.

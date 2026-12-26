@@ -293,3 +293,30 @@ Open this project folder, select the local workspace in Codex and begin a new co
 ## Day 3, Milestone 4 · Demonstrate a fan journey
 
 Open Predict, show the target, choose a bucket, sign in and submit explicitly. Reload to recover the saved receipt. Show a wide locking the pick before the legal count advances. In the browser tests point to three signed-in spectators, a disconnected winner and two other outcomes. Explain why a missing response triggers a private receipt lookup instead of another POST. Show the rank tie at 320 px and compare a v2 leaderboard frame with a ball frame. Only the latter advances the delivery cursor.
+
+## Day 3 · Recovery demonstration
+
+Use the [Windows review commands](README.md#day-3-milestones-5-and-6--verify-predictions-on-windows) and the [measured results](PERFORMANCE.md#day-3--predictions-and-standings). The reproducible walkthrough lives in [fan.e2e.ts](tests/fan.e2e.ts). It drives actual browser sessions with controlled cricket events.
+
+1. Show `review-mobile-offer.png`. At 57/1 after 9.0 legal overs, the wide already started over 10. **This over** shows the extra. The next available pick is over 11. Use Tab and Space to select a bucket and show the enabled submit button and acceptance feedback. Refresh once to prove the pick was saved.
+2. In the two-fan test, choose 0–5 in each account. A no-ball starts over 11 and closes the window. The late request from a third account gets 409. Take one fan offline, finish the over with six dots and settle. The remaining spectator sees the tie.
+3. Restore connectivity. The fixture routes the reconnect to the second process, preserving `/ws?matchId=demo&since=62`. It leaves HTTP on the original origin. Both fans reach 58/1 at 11.0, #1 and 10 points without another reload. Show `review-mobile-over12.png`. Submit for over 12, then start it with a no-ball. Check the new lock and offer for 13. Move to round 2 and inject a delayed round 1 board with version 40.
+4. Compare `review-mobile-standings.png` and `review-desktop-standings.png` from the separate three-fan test. Show +10, +3 and 0. Show the tied second page at 320 px. A lost POST response triggers a read. A delayed private response after switching accounts must leave the next fan unranked with no inherited receipt.
+
+### A 90-second explanation
+
+A wide illustrates the whole design. It changes team runs and gets a delivery sequence even when the legal over counter stays still. That first recorded delivery closes the prediction window. Fans can submit together because they share a lock on the open window. The scorer needs a conflicting update, so PostgreSQL settles a race at the cutoff.
+
+At over completion the scorer leaves a job. Workers read the recorded team runs, award 10 for an exact bucket, 3 for a neighbour and 0 for a miss. A started over counts even if the innings ends early. An unopened over is void. Workers save awards and progress together, up to 256 fans at a time. A unique key makes retries safe. Readers only count completed jobs, so nobody sees half a result.
+
+Redis tells both gateways about committed balls. A returning browser resumes from its last delivery sequence using database history. The v2 public board has its own round and version. Private receipts and personal rank require authenticated HTTP.
+
+In our complete mixed run all 10,000 local ball callbacks matched. The slowest took about 240 ms. Personal rank could take two seconds after settlement. We saw 1,200 private ranking queries across two gateways. That is where I would investigate database scaling first. The deployed link still needs an external test.
+
+### Follow-up questions
+
+1. **Could two requests beat the deadline?** [Admission](server/predictions.ts) uses a shared window lock. Other fans can join it. A unique prediction key chooses one winner per fan. A scorer that gets the conflicting lock first closes the window before a waiting request rechecks it.
+2. **Why test 256 and 257?** [Settlement](server/settlement.ts) finishes on a short page. Exactly 256 needs an empty check. With 257, the second worker resumes after the first 256. Progress and awards commit together and the award key rejects repeats.
+3. **Why can't a partially scored fan see their points?** Both the receipt and [ranking query](server/leaderboard.ts) require completed jobs. SQL RANK gives ties equal positions while private UUID ordering stabilizes pages.
+4. **Does a board update change replay?** [The client](web/useMatch.ts) keeps board revision separate. Plain sockets receive balls, v1 adds synchronization and v2 also carries public standings. Only validated balls advance the cursor. A periodic shared database check repairs a missed board change.
+5. **What would you test first at 100,000 fans?** Measure pool queues and repeated per-account ranking work under synchronized bursts. Compare revision snapshots or indexed totals. Also test socket memory, egress and reconnect rates through the actual deployment. The laptop result cannot establish that capacity.

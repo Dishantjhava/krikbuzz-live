@@ -19,13 +19,15 @@ const pool = new Pool({
 const mode = process.env.LOAD_MODE;
 const samples = mode === 'day3' || mode === 'checkpoint' ? probe(pool) : undefined;
 const app = await createApi(pool, process.env.JWT_SECRET!);
-const prefix = 'load:' + schema;
+const prefix = (mode === 'browser' ? 'browser:' : 'load:') + schema;
 installGateway(app, pool, { prefix });
 const address = await app.listen({ host: '127.0.0.1', port: 0 });
 const publisher = redisPublisher(() => {}, prefix, process.env.LOAD_PUBLISH_URL);
-const stopOutbox = startOutbox(pool, publisher.publish, app.log);
+// The Playwright fixture drives its own deliveries, publication and settlement.
+const stopOutbox =
+  mode === 'browser' ? async () => {} : startOutbox(pool, publisher.publish, app.log);
 const stopSettlement =
-  mode === 'checkpoint'
+  mode === 'checkpoint' || mode === 'browser'
     ? async () => {}
     : startSettlement(pool, (message) => app.log.warn(message));
 if (mode === 'checkpoint')

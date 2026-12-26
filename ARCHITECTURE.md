@@ -282,3 +282,44 @@ The existing Redis ball subscription gives each gateway a chance to check the re
 React now opts into v2 on the existing socket. The root stores a monotonically versioned public board separately from the score. The memoized ranking view uses the top ten, fetches additional pages on demand and resets pagination when the revision changes. Only authenticated viewers on Predict request their own position with jitter. A delayed first board has an HTTP fallback.
 
 A private no-store read joins the current offer, four user-scoped predictions, windows and completed awards in one snapshot. Migration 005 indexes the account history in reverse playing order. The client refreshes on relevant over, innings, round and connection transitions. It disables stale actions, clears selections and sends the server-provided target round. Lost responses cause reads only. A pending result after over completion triggers jittered receipt checks, including across rounds. These reads and private ranking requests still need capacity measurement. There is no recurring scoreboard fetch.
+
+## Day 3 · Integration and performance boundaries
+
+A fan can save one guess while the offer is open. The first recorded delivery closes it, even if the legal ball counter stays still. A wide at 9.0 starts over 10 and makes over 11 the target. At 11.0 the sixth legal delivery has ended over 11. Over 12 is still available until its opener. The strip labelled **This over** summarizes the last recorded over.
+
+```mermaid
+flowchart LR
+  P[Authenticated POST] --> W[Open window under FOR SHARE]
+  W --> A[Unique pick]
+  S[Scorer transaction] --> D[Ball, snapshot and outbox]
+  D --> L[Trigger closes window and queues finished over]
+  D --> R[Committed outbox to Redis]
+  R --> G[Gateway A and B verify history]
+  G --> F[Ball stream and replay]
+  L --> J[Worker locks one job]
+  A --> J
+  J --> C[Commit awards and cursor in pages of 256]
+  C --> V[Completed jobs only]
+  V --> T[Shared v2 top ten]
+  V --> H[Authenticated receipt and personal rank reads]
+```
+
+The order of database locks decides admission. Multiple fans may hold shared locks together. A closing update waits for those transactions. If the update wins, READ COMMITTED rechecks the predicate after waiting. On rollback the window can still be open. A prior pick returns its original receipt on conflict. The authenticated identity comes from the verified token. A public connection has no authority to score, publish or place a pick. The account role checks are unchanged.
+
+| Predicted runs / actual team runs | 0–5 | 6–10 | 11+ |
+| --------------------------------- | --: | ---: | --: |
+| 0–5                               |  10 |    3 |   0 |
+| 6–10                              |   3 |   10 |   3 |
+| 11+                               |   0 |    3 |  10 |
+
+Count each recorded delivery's team runs once, including extras. A played partial over counts at the official innings end, including a chase won on an opening wide. An unstarted target becomes void and contributes neither an award nor a settled prediction. A zero-point miss still counts as settled.
+
+A 256-row page requires another read, which may be empty. The worker commits `after_user` with the awards, advances by selected keys on a retry and uses `ON CONFLICT DO NOTHING`. After a crash a different process can resume. Public rankings and private outcomes require `completed_at`, so fans see the previous revision until the entire over is settled. This protects visibility even if pages finish on different gateways.
+
+The timing probes in [tests/load/probe.ts](tests/load/probe.ts) run in test processes. They count full ranking statements separately from cheap revision checks. A completed revision in the mixed run caused two shared public ranking queries and 40 authenticated ranking requests. Jitter spreads the latter over 100–1,000 ms. It does not reduce the total. Both pools reached 10 busy connections. Before scaling, compare indexed per-round totals and revision-specific rank snapshots against the [measured cost](PERFORMANCE.md#day-3--predictions-and-standings). Keep private results scoped to the requesting account. Bound reconnection work and measure egress and socket memory independently.
+
+### Server restarts during browser recovery
+
+A browser can open a TCP connection ahead of a request. On the tested Node runtime a zero-byte connection could hold HTTP shutdown open even after the gateway had finished. [The API](server/api.ts) tracks these sockets only until first data or close. During shutdown it closes unused connections and rejects new arrivals. Active HTTP responses retain their ordinary drain path and upgraded sockets use gateway shutdown. The [regression test](tests/api.test.ts) holds a real response open alongside a silent socket.
+
+Fresh test schemas run migrations 001–005 under the startup advisory lock. The Day 2 upgrade fixture retains 2,407 deliveries and their outbox rows through two migration calls, then checks the offer after a wide. The M1 upgrade fixture queues completed overs and leaves unfinished overs unsettled. These checks use disposable schemas on the existing local services.

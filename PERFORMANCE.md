@@ -152,3 +152,79 @@ The measured two subscriptions for up to 1,000 clients illustrate sharing within
 Plan gateway counts from sustained measurements with TLS, file descriptor budgets, memory, egress, hot-match skew and event-loop headroom. Distribute connections using a WebSocket-capable load balancer and drain gateways on rollout. Introduce regional load drivers and jittered reconnects. Monitor Redis fan-out, database pool wait time and the extra verification reads added by each gateway. Consider cached immutable pages or read replicas only after measuring a database bottleneck and defining how to handle replication lag.
 
 No 100,000-client test, external load or deployment was performed. Repeat the 50-client test on the deployed link with independent calibrated client clocks, real network routes and production proxy settings before making a competition claim.
+
+## Day 3 · Predictions and standings
+
+**26 December 2026 IST, local loopback.** Both complete runs met the individual ball deadline and generation interval. The first mixed attempt failed and is recorded below. Public internet verification remains pending.
+
+Use the [Windows commands](README.md#day-3-milestones-5-and-6--verify-predictions-on-windows) sequentially. Source was `b6e1d77` with an uncommitted harness, committed subsequently as `1597760`. Each Node report records the base revision and a SHA-256 fingerprint over the harness, server and shared source at invocation. The plain run preceded completion of the mixed and checkpoint scripts. A final callback drain applies only to mixed traffic. Report formatting was added after the measurements. The Chrome fixture records the base and working-tree flag separately.
+
+### Two live runs
+
+Windows NT 10.0.26300, Core Ultra 5 125H, 15,805 MiB, Node 24.14.1, Docker PostgreSQL 17.12 and Redis 7.4.12. One local driver, two independent Node processes, a fresh schema and Redis namespace per run, ephemeral ports and two Redis subscriptions. No TLS. Each run required 25 open sockets per process before starting. Both simulator timers ran normally without waiting for acknowledgments or HTTP activity. Each run finished with 200 committed deliveries and 200 outbox acknowledgments.
+
+| Workload                                                     | Plain / v1 / v2 | Matched / expected | p50 / p95 / p99 / max ms         | Worst client / seq | Raw max ms | Margin ms | Largest generation gap ms / ending seq |
+| ------------------------------------------------------------ | --------------- | ------------------ | -------------------------------- | ------------------ | ---------: | --------: | -------------------------------------- |
+| [Plain](benchmarks/day3/plain-20261226131518942.json)        | 50 / 0 / 0      | 10,000 / 10,000    | 65.89 / 126.72 / 149.83 / 182.99 | 48 / 61            |     179.95 |      5.60 | 2,682 / 3                              |
+| [Mixed repeat](benchmarks/day3/mixed-20261226133543955.json) | 5 / 5 / 40      | 10,000 / 10,000    | 64.44 / 142.58 / 186.93 / 239.89 | 48 / 115           |     239.05 |      9.14 | 2,683 / 182                            |
+
+Zero missing, altered, raw duplicate, out-of-order or invalid frames and zero unexpected disconnects. Control frames counted separately were 0 in plain and 45 sync markers plus 1,240 public snapshots in mixed. Every protocol spanned both processes. Only v2 received standings. Forty initial boards and 40 per completed revision matched the independent oracle. Every ball was compared individually with the recorded event plus match ID. Client indices start at zero.
+
+Time runs from the database generation timestamp to the Node message callback before JSON parsing. Use the nearest calibration sample, retaining the fastest of seven database clock probes at startup, every ten deliveries and after the drain. Require both raw elapsed and corrected elapsed plus 1 ms, half the largest retained RTT and the full observed offset range to stay below 1,000 ms. Require each of 199 consecutive generation gaps to be positive and at most 3,000 ms. Durations including drain were 517.72 s and 517.20 s. Within one delivery of a cutoff or over finish, including the event itself, these were the maxima.
+
+| Workload | Cutoff latency / gap ms | Over finish latency / gap ms |
+| -------- | ----------------------- | ---------------------------- |
+| Plain    | 182.99 / 2,671          | 171.33 / 2,671               |
+| Mixed    | 186.93 / 2,671          | 159.13 / 2,683               |
+
+### HTTP and database work
+
+Forty disposable accounts used real signup and Bearer authentication over HTTP. Tokens never enter the socket URL. The driver follows one v2 stream for over transitions. It issues offer reads, sends the round guard, checks accepted receipts, schedules outstanding results after 1–2.5 s and staggers personal rank reads after nonempty revisions. It also exercises conflicting retries near cutoffs and late requests from three non-pickers. This models the browser's request patterns with synchronized bursts. It omits React rendering, browser connection scheduling and user think time.
+
+| Mixed HTTP outcome | Count | p50 ms | p95 ms | p99 ms | Max ms |
+| ------------------ | ----: | -----: | -----: | -----: | -----: |
+| Offer              | 1,320 |  74.98 | 148.20 | 195.49 | 211.95 |
+| Accepted 201       | 1,184 |  48.75 | 118.76 | 147.57 | 148.76 |
+| Duplicate 409      |   183 |  17.11 |  79.95 | 103.91 | 104.38 |
+| Late 409           |    93 | 109.05 | 180.33 | 230.53 | 230.53 |
+| Saved receipt      | 1,184 |  24.19 |  45.11 |  66.78 |  78.15 |
+| Result read        | 1,110 |   7.12 |  23.89 |  58.24 | 117.77 |
+| Personal standing  | 1,200 |   7.63 |  26.84 |  56.34 | 154.22 |
+
+Request times include fetching and decoding the JSON. No unexpected HTTP errors. Each of 32 bursts accepted 37 picks. Dividing 1,184 by the sum of burst durations gives **535.72 accepted requests/s** during bursts, ranging from 246.43 to 1,021.33 per burst. This is a short-window rate. All accepted picks persisted once. The rejected requests created no extra rows. At the fixed 200-ball stop, 1,110 awards were due and present, with 74 picks for the current and upcoming overs still pending. There were 30 completed jobs, 23 extras and all nine bucket pairings.
+
+| Mixed timing                       |     n |   p50 ms |   p95 ms |   p99 ms |   Max ms |
+| ---------------------------------- | ----: | -------: | -------: | -------: | -------: |
+| Final delivery to settlement       |    30 |   133.26 |   352.48 |   513.02 |   513.02 |
+| Completion to public callback A    |   600 |   579.79 |   989.09 |   994.34 |   994.62 |
+| Completion to public callback B    |   600 |   511.27 | 1,003.01 | 1,008.09 | 1,008.52 |
+| Completion to personal HTTP result | 1,200 | 1,092.31 | 1,759.99 | 1,915.33 | 2,003.26 |
+
+The database sets `completed_at` immediately before the final transaction commits. It is a proxy for durable completion. Clock-corrected board times include the shared revision check and personal results also include randomized scheduling. The one-second criterion applies to live balls. A 150 ms probe saw at most one pending job in each run and could miss shorter spikes. The harness observes the close lock directly only in the controlled test.
+
+| Mixed resource                         | Gateway A              | Gateway B              |
+| -------------------------------------- | ---------------------- | ---------------------- |
+| Public ranking queries, p95 / max ms   | 31, 11.66 / 20.74      | 31, 20.74 / 25.08      |
+| Personal ranking queries, p95 / max ms | 600, 11.08 / 50.97     | 600, 11.70 / 36.57     |
+| Pool checkout p95 / max ms             | 17.22 / 161.97         | 18.50 / 153.88         |
+| Sampled busy / pool peak               | 10 / 10                | 10 / 10                |
+| CPU / peak RSS MiB / event loop p99 ms | 3.44% / 237.60 / 21.58 | 3.27% / 237.61 / 21.54 |
+
+Query time includes pool wait and driver overhead. Checkout includes new connections. The process probe samples pool size every 500 ms. The driver peaked at 141.31 MiB RSS. Minimum free host memory was 759 MiB plain and 847 MiB mixed. The harness requires over 768 MiB at startup, checks for over 512 MiB during signup and stops live generation below 256 MiB or after twelve minutes. No production tuning was applied. Per-user aggregation, admission bursts, socket egress and reconnect queues merit separate profiling before scaling. These runs establish no 100,000-fan capacity.
+
+### Recovery, Chrome and failed runs
+
+- [Controlled checkpoints](benchmarks/day3/checkpoints-20261226132620493.json) used 257 gradual signups and submissions in groups of up to 32. Totals at 255, 256 and 257 needed 1, 2 and 2 pages. The exact 256 case required an empty confirmation. After 256 of 257, the public board and private points stayed unchanged. Killing A, finishing on B and reconnecting took 418.25 ms. Retrying from the beginning preserved the awards and standings. A's resource samples only cover its restarted process. The 4,337.26 ms maximum settlement here includes deliberate disruption.
+- Independent grouping of recorded team runs, per-round totals across innings and tie sorting agreed on 786 picks, 783 awards, three voids, four partial overs and all nine bucket pairs, including a chase won with an opening wide. Checked 26 pages and the user at position 201. Parallel groups of 5, 20 and 40 personal reads took 46.91, 102.09 and 63.97 ms overall, with p95 of 45.07, 97.45 and 47.58 ms. These single bursts do not establish a scaling curve.
+- With publication for sequence 37 withheld, both boards converged in 439.35 ms from triggering settlement without a successor ball. A larger old-round revision lost to the newer round. A scorer observed blocked on the window took 101.23 ms through commit including an intentional 80 ms hold. The [admission tests](tests/predictions.test.ts) force both transaction orders.
+- [Single Chrome observation](benchmarks/day3/browser-20261226134519207.json) used a deterministic fixture. The worker drain took 26 ms. The first animation frame following each DOM change occurred 115 ms later for the public board, 396 ms for the personal rank and 1,146 ms for the receipt, relative to drain return. This estimates visibility before paint. It excludes real internet transport. The fixture held two real private responses through an account change.
+- [Failed mixed attempt](benchmarks/day3/mixed-20261226132708893-failed-summary.json) stopped at 117 of 200 with 167 MiB free. Windows recorded sleep and resume. The generation gap at 117 was 164,214 ms and the offset jump invalidated all 5,850 callbacks under the conservative check. Raw max was 5,741.17 ms. Ranges encode the repeated flags, with a hash of the locally retained raw file. The successful repeat used a fresh schema and a temporary Windows keep-awake request, with the same limits.
+- [Intentional failure](benchmarks/day3/injected-failure-20261226134437827-failed.json) verified exit 1 after a committed ball. All Node runs verified removal of their own schema, Redis subscriber count zero and no sequence watermark. The original three Day 2 reports remain unchanged.
+
+The deployed live-link test is pending. Repeat with TLS, the intended proxy, calibrated external clients, network interruptions and representative browser devices.
+
+### Integration rerun
+
+The load samples above precede shutdown fix `1399f32`. The first end-to-end suite stalled twice while closing servers. A focused TCP test reproduced a zero-byte browser connection blocking shutdown. After the correction, all eight serial repetitions of the two affected scenarios passed with unchanged timeouts. The fix concerns the connection lifecycle. The benchmark data remains attributed to its original source.
+
+The final local rerun passed 103 Vitest tests and 13 Playwright scenarios. The same Chrome test printed a 22 ms drain and frame offsets of 363 ms for the board, 1,223 ms for the personal rank and 2,672 ms for the private receipt. The original focused run's JSON remains separate. The shared revision timer and staggered private reads can land at different times on each run. These individual observations are too few to infer browser percentiles.
