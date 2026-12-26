@@ -228,3 +228,27 @@ The deployed live-link test is pending. Repeat with TLS, the intended proxy, cal
 The load samples above precede shutdown fix `1399f32`. The first end-to-end suite stalled twice while closing servers. A focused TCP test reproduced a zero-byte browser connection blocking shutdown. After the correction, all eight serial repetitions of the two affected scenarios passed with unchanged timeouts. The fix concerns the connection lifecycle. The benchmark data remains attributed to its original source.
 
 The final local rerun passed 103 Vitest tests and 13 Playwright scenarios. The same Chrome test printed a 22 ms drain and frame offsets of 363 ms for the board, 1,223 ms for the personal rank and 2,672 ms for the private receipt. The original focused run's JSON remains separate. The shared revision timer and staggered private reads can land at different times on each run. These individual observations are too few to infer browser percentiles.
+
+## Day 4 · Chat and score traffic
+
+[Local mixed evidence](benchmarks/day4/chat-20261226183947058.json) was captured on Windows on 27 December 2026 IST with Node 24.14.1, PostgreSQL 17.12 and Redis 7.4.12. The base was `35e899c` with uncommitted harness changes, fingerprinted in the report. Run `npm.cmd run test:day4` on loopback after setup with the machine awake and no concurrent build or other benchmark. The 78.26-second run includes a drain period. A deterministic moderator handled every request. No Cloudflare call or public-network test was made.
+
+Two independent Node processes hosted 25 score spectators each, split across 5 plain, 5 v1 and 40 v2 sockets in total. Thirty normal-cadence deliveries produced 1,500 of 1,500 required callbacks. Each original payload matched PostgreSQL. Missing, duplicate, reordered, invalid and unexpected disconnect counts were all zero. There were 45 sync markers and 200 public board frames counted separately. The driver submitted 40 predictions, verified 32 awards across four jobs and left eight picks pending at the stop. Peak sampled pending jobs was one.
+
+| Local measurement                                      |     n | p50 ms | p95 ms | Max ms |
+| ------------------------------------------------------ | ----: | -----: | -----: | -----: |
+| Ball generation to corrected Node callback             | 1,500 |  71.01 | 129.41 | 138.28 |
+| Normal chat POST start to receiving Node callback      |   240 | 113.76 | 181.10 | 183.81 |
+| Injected 700 ms delay to chat callback from POST start |    48 | 833.03 | 870.70 | 870.82 |
+| Normal chat HTTP responses                             |    30 | 109.76 | 178.75 | 179.29 |
+| Injected delay HTTP responses                          |     6 | 829.55 | 866.36 | 866.36 |
+| Injected blocked 422                                   |     6 |  89.70 | 131.29 | 131.29 |
+| Injected unavailable 503                               |     6 |  81.86 | 138.62 | 138.62 |
+| Database checkout A                                    | 2,581 |   0.15 |   0.32 |  52.56 |
+| Database checkout B                                    | 2,584 |   0.15 |   0.31 |  44.20 |
+
+The maximum generation gap was 2,644 ms ending at sequence 24. The worst corrected receipt was client 48 at sequence 15. Raw maximum was 138.84 ms. Every receipt passed both raw and calibrated tests, including a conservative 5.17 ms allowance using the Day 3 method. Each gateway peaked at ten pool connections and three sampled busy. Checkout includes connection setup. Gateway peak RSS was 213.07 and 250.80 MiB.
+
+Eight test accounts posted in six waves. Eight healthy chat readers received all 288 expected deliveries of 36 approved messages in order. The ninth chat socket had a simulated 65,536-byte outgoing buffer after synchronization. It was disconnected while healthy streams continued. The test also verifies skipped messages never enter the public log. Controlled proxy outages, termination, handoff and lost hints are covered separately by [gateway tests](tests/chat-live.test.ts).
+
+These timings end at Node callbacks or decoded HTTP responses. They exclude browser painting, external network latency and real inference cost. The request budget limits requests rather than neurons. Measure provider availability and quality with permission and known quota, then test transport, history growth, admission contention and delivery fan-out externally. This bounded experiment cannot establish capacity for 100,000 fans.

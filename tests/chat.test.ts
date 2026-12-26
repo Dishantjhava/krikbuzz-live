@@ -167,7 +167,61 @@ it('shares admission, approved history, retry identity and cooldown between real
     await r.close();
   }
 }, 30000);
-it('validates request, caps admission and fails closed with no provider or budget', async () => {
+it('rejects excess moderation work without holding the pool or publishing rolled-back messages', async () => {
+  const db = await testDatabase();
+  let calls = 0,
+    notifications = 0,
+    release!: () => void,
+    ready!: () => void;
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const occupied = new Promise<void>((r) => {
+    ready = r;
+  });
+  const app = await createApi(db.pool, randomUUID(), {
+    moderate: async () => {
+      if (++calls === 4) ready();
+      await gate;
+      return { verdict: 'allow', status: 200 };
+    },
+  });
+  app.server.on('chatCommitted', () => notifications++);
+  try {
+    const signup = await app.inject({
+      method: 'POST',
+      url: '/api/auth/signup',
+      payload: { name: 'Fan', email: 'busy@example.test', password: randomUUID() },
+    });
+    const headers = { authorization: 'Bearer ' + signup.json().token };
+    const post = async () =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/matches/demo/chat',
+          headers,
+          payload: { text: 'Test' },
+        })
+      ).statusCode;
+    const active = Promise.all(Array.from({ length: 4 }, post));
+    await occupied;
+    expect(db.pool.totalCount).toBe(db.pool.idleCount);
+    expect(await post()).toBe(503);
+    expect(calls).toBe(4);
+    expect((await app.inject('/api/matches')).statusCode).toBe(200);
+    await db.pool.query('ALTER TABLE chat_messages ADD CHECK (seq<1)');
+    release();
+    expect(await active).toEqual([503, 503, 503, 503]);
+    expect(notifications).toBe(0);
+    expect((await db.pool.query('SELECT 1 FROM chat_heads')).rowCount).toBe(0);
+    expect((await db.pool.query('SELECT 1 FROM chat_messages')).rowCount).toBe(0);
+  } finally {
+    release();
+    await app.close();
+    await db.close();
+  }
+});
+it('validates requests and fails closed on exhausted budget or missing admission state', async () => {
   const db = await testDatabase();
   const app = await createApi(db.pool, randomUUID(), {
     daily: 1,

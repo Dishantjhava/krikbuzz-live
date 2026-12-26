@@ -6,11 +6,14 @@ import { AccountMenu } from './Account.tsx';
 import { Hero } from './Hero.tsx';
 import { Feed } from './Feed.tsx';
 import { Predictions } from './Predictions.tsx';
+import { Chat } from './Chat.tsx';
+import { current, overs, teams } from '../shared/cricket.ts';
 import { ScorePanel, FullScore } from './Scorecard.tsx';
 import '@fontsource-variable/inter';
 import '@fontsource/barlow-condensed/latin-600.css';
 import './styles.css';
 import './predictions.css';
+import './chat.css';
 
 function Share() {
   const [message, setMessage] = useState('');
@@ -50,6 +53,7 @@ const pages = {
   scorecard: 'Scorecard',
   deliveries: 'Ball by ball',
   predict: 'Predict',
+  chat: 'Chat',
 };
 function currentPage() {
   const key = window.location.hash.slice(1);
@@ -63,6 +67,7 @@ function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('token'));
   const account = useRef<HTMLButtonElement>(null);
   const [page, setPage] = useState(currentPage);
+  const innings = match && current(match);
   useEffect(() => {
     function change() {
       setPage(currentPage());
@@ -81,8 +86,16 @@ function App() {
           </a>
           <nav aria-label="Match views">
             {Object.entries(pages).map(([key, label]) => (
-              <a key={key} href={'#' + key} aria-current={key === page ? 'page' : undefined}>
-                {label}
+              <a
+                key={key}
+                href={'#' + key}
+                aria-label={label}
+                aria-current={key === page ? 'page' : undefined}
+              >
+                <span>{label}</span>
+                {(key === 'live' || key === 'deliveries') && (
+                  <span className="short-nav">{key === 'live' ? 'Match' : 'Balls'}</span>
+                )}
               </a>
             ))}
           </nav>
@@ -96,7 +109,23 @@ function App() {
         {match ? (
           <>
             <Hero match={match} status={status} recovered={recovered} retry={retry} />
-            {page === 'predict' ? (
+            {page === 'chat' && innings ? (
+              <Chat
+                token={token}
+                openAccount={() => account.current?.click()}
+                score={
+                  teams[innings.team].name +
+                  ' ' +
+                  innings.runs +
+                  '/' +
+                  innings.wickets +
+                  ' · ' +
+                  overs(innings.legal) +
+                  ' ov · ' +
+                  status
+                }
+              />
+            ) : page === 'predict' ? (
               <Predictions
                 key={token ? 'member' : 'viewer'}
                 match={match}

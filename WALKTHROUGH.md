@@ -320,3 +320,25 @@ In our complete mixed run all 10,000 local ball callbacks matched. The slowest t
 3. **Why can't a partially scored fan see their points?** Both the receipt and [ranking query](server/leaderboard.ts) require completed jobs. SQL RANK gives ties equal positions while private UUID ordering stabilizes pages.
 4. **Does a board update change replay?** [The client](web/useMatch.ts) keeps board revision separate. Plain sockets receive balls, v1 adds synchronization and v2 also carries public standings. Only validated balls advance the cursor. A periodic shared database check repairs a missed board change.
 5. **What would you test first at 100,000 fans?** Measure pool queues and repeated per-account ranking work under synchronized bursts. Compare revision snapshots or indexed totals. Also test socket memory, egress and reconnect rates through the actual deployment. The laptop result cannot establish that capacity.
+
+## Day 4 · Demonstrate moderated fan chat
+
+Use the [PowerShell checks](README.md#day-4-review-on-windows) with the deterministic test adapter for a quota-free demonstration. The two signed-in browser contexts send chat traffic via different gateways. Show the public messages, a Hindi post, offline catch-up, a rejected message and the score advancing after an injected outage. Then show the sixth-attempt countdown and a lost response. An explicit retry uses the same key. No pending draft appears on another fan's screen.
+
+### 90-second explanation
+
+A fan can watch chat without signing in. To post, they send text and authenticate over HTTP. The server resolves the account and displays a match-specific alias. The limit follows the fan across gateways. PostgreSQL locks one small row and uses its own clock to count the last ten seconds. Five attempts fit.
+
+We catch some targeted insults locally. A message still needs a clear allow verdict from Llama Guard before storage. The provider sees only the message. We release database connections before waiting, limit concurrent calls and share a daily request budget. If moderation fails, posting pauses and cricket continues.
+
+After approval the server locks the chat counter for that match. The message and sequence commit together. Redis tells gateways to check the database. A periodic check repairs a lost final notification, even if the room goes quiet. Reconnecting fans resume from their last chat sequence. The score and leaderboard use independent state.
+
+I used AI assistance to develop the adapter, stress cases and recovery tests. The local run used two gateway processes and an offline moderator. All 1,500 ball callbacks and 288 chat callbacks matched. I would verify the real model on labeled multilingual examples and test the deployed network before making production claims.
+
+### Five deeper questions
+
+1. **Why a rolling limit?** A fixed bucket admits bursts on both sides of a boundary. Migration 006 counts the open-left ten-second window under a row lock. Equal timestamps still represent distinct attempts.
+2. **What if Cloudflare returns HTTP 200 with an ambiguous result?** [The adapter](server/moderation.ts) requires a successful envelope and explicit verdict. Malformed or contradictory results produce 503. Provider throttling triggers a shared cooldown. The fan's 429 has a separate Retry-After.
+3. **Why serialize chat commits?** Allocations can complete out of order. A transactional per-match counter prevents readers skipping a lower sequence still in progress. Approval happens before the lock.
+4. **Can retries double-post?** [The API](server/chat.ts) checks the account, match and key again under the lock. The browser renders only committed history and contiguous frames. After an uncertain response the fan chooses whether to retry. The client never automatically resends.
+5. **What breaks first at 100,000 fans?** For writers test inference capacity, cost, the shared reservation row and per-match contention. For viewers test egress, replay reads, buffer memory and event-loop delay. One subscriber per active gateway and room reduces Redis work. Delivery still requires one write per reader.

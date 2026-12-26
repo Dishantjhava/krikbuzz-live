@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:chat": "vitest run tests/chat",
+    "test:day4": "node --import tsx tests/load/day4.ts",
     "smoke:moderation": "node --env-file=.env --import tsx scripts/moderation.ts",
     "test:redis": "vitest run tests/redis.test.ts",
     "test:outbox": "vitest run tests/outbox.test.ts --reporter=verbose",

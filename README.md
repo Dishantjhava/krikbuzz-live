@@ -164,7 +164,7 @@ Invalid fields or guards return 400, missing or invalid authentication 401, and 
 
 ## Feature status and AI usage
 
-Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Day 3 adds authenticated predictions, transactional locking, settlement and live round standings in the Predict tab. Moderated chat, AI commentary, Ask, innings highlights, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
+Day 1 includes authentication, role checks, the perpetual demo while the service is running, ordered HTTP replay, a mobile scoreboard, innings tables, delivery filters, account controls and offline feedback. Day 2 adds Redis, a PostgreSQL outbox and a WebSocket gateway with ordered replay. React now follows the socket and automatically resumes after a disconnect. Day 3 adds authenticated predictions, transactional locking, settlement and live round standings in the Predict tab. Day 4 adds moderated fan chat with ordered recovery. AI commentary, Ask, innings highlights, deployment and live-link verification remain planned. See the [AI usage log](AI_USAGE.md).
 
 Codex assisted with planning, code, tests, documentation and debugging. OpenAI image generation supplied the illustrative stadium background. The match centre uses local fonts via Fontsource and flags from flag-icons. All displayed delivery descriptions are deterministic labels. No runtime LLM, API key or paid model call is involved in Day 1.
 
@@ -234,3 +234,25 @@ After setup, configure **server-only** `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_
 - The [model](https://developers.cloudflare.com/workers-ai/models/llama-guard-3-8b/) receives only the submitted text as a user message. The adapter checks the envelope and [output schema](https://developers.cloudflare.com/workers-ai/models/llama-guard-3-8b/schema-output.json) with a 3.5-second deadline. A targeted local rule catches some direct insults and instruction overrides. It can misread context and miss slang, code-switching or obfuscation. Production always requires an explicit AI allow. Shutdown totals include verdict counts, latency, throttles and returned token counts.
 
 Run `npm.cmd run test:chat` for offline tests. Only after checking [free usage and billing](https://developers.cloudflare.com/workers-ai/platform/pricing/) in your account, run `npm.cmd run smoke:moderation -- --confirmed-free` once. This separate direct model check bypasses the application budget, sends at most two synthetic examples and stops on provider failure. The offline tests establish application behavior only.
+
+### Day 4 review on Windows
+
+Open **Chat** at `/#chat`. A second connection uses `/ws/chat?matchId=demo&since=0` with its own cursor. Enter sends and Shift+Enter inserts a line break. During composition Enter stays with the input method. Account changes discard private drafts. Check the public list before choosing **Retry send** after a lost response. Retries of unchanged text reuse the request key in the current composer. Leaving the tab or reloading discards the draft and key.
+
+The following PowerShell checks use isolated schemas and ephemeral loopback ports. They leave an occupied port 3000 alone. Run each separately with local services available. The UI tests provide their own two accounts, messages and offline moderator. No provider credentials are needed for these checks.
+
+```powershell
+npm.cmd run setup
+$env:CHROMIUM_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+npm.cmd run test:chat -- --maxWorkers=1
+$env:CAPTURE_CHAT = '1'
+npm.cmd run test:browser -- --grep 'chat '
+Remove-Item Env:CAPTURE_CHAT
+npm.cmd run test:day4
+npm.cmd test -- --maxWorkers=1
+npm.cmd run test:browser
+.\node_modules\.bin\prettier.cmd --check .
+git diff --check
+```
+
+The capture flag writes ignored `playwright-report/day4/chat-390.png` and `chat-1440.png`. The optional load command writes a new timestamped JSON under `benchmarks/day4/`. See [the results](PERFORMANCE.md#day-4--chat-and-score-traffic) and [recovery design](ARCHITECTURE.md#day-4--chat-ordering-and-recovery). For an interactive test of quota failure, start a separate local API with `AI_DAILY_REQUESTS=0` in the shell. On a fresh valid attempt expect 503 while the score keeps updating. Ordinary successful posts in the application invoke the real provider, so check billing before sending.

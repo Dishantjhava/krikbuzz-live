@@ -9,6 +9,7 @@ import { Fan } from '../../server/replay.ts';
 import { settleNext, startSettlement } from '../../server/settlement.ts';
 import { probe } from './probe.ts';
 import { testModerate } from '../chat-fixture.ts';
+import { ChatHub } from '../../server/chat-live.ts';
 
 const schema = process.env.LOAD_SCHEMA ?? '';
 if (!process.send || !/^test_[a-f0-9]{32}$/.test(schema)) throw Error('Missing isolated schema');
@@ -42,6 +43,22 @@ const stopSimulator =
       })
     : async () => {};
 const metrics = measure();
+if (mode === 'day3')
+  process.on('message', (message) => {
+    if (message !== 'slowChat') return;
+    const join = ChatHub.prototype.join;
+    ChatHub.prototype.join = function (id, socket, seq) {
+      ChatHub.prototype.join = join;
+      // The next client has a full outgoing queue after its sync marker.
+      const original = socket.send.bind(socket);
+      socket.send = ((...args: Parameters<typeof original>) => {
+        original(...args);
+        Object.defineProperty(socket, 'bufferedAmount', { value: 65536, configurable: true });
+      }) as typeof socket.send;
+      join.call(this, id, socket, seq);
+    };
+    process.send?.({ signal: 'slowReady' });
+  });
 // In the failure suite only, pause one real replay before the first write.
 // The parent releases it after the next verified live broadcast has arrived.
 if (process.env.LOAD_MODE === 'faults') {

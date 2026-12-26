@@ -95,14 +95,10 @@ export async function lab(
         await pool.end();
       }
     }
-    await mkdir('benchmarks/day3', { recursive: true });
+    const directory = name === 'chat' ? 'benchmarks/day4/' : 'benchmarks/day3/';
+    await mkdir(directory, { recursive: true });
     const file =
-      'benchmarks/day3/' +
-      name +
-      '-' +
-      started.replace(/\D/g, '') +
-      (out.pass ? '' : '-failed') +
-      '.json';
+      directory + name + '-' + started.replace(/\D/g, '') + (out.pass ? '' : '-failed') + '.json';
     const { format } = await import('prettier');
     const body = await format(JSON.stringify(out), { parser: 'json', printWidth: 100 });
     await writeFile(file, body, { flag: 'wx' });
@@ -111,7 +107,7 @@ export async function lab(
   }
 }
 
-export async function normal(r: Rig, out: Report, onTick?: (seq: number) => void) {
+export async function normal(r: Rig, out: Report, onTick?: (seq: number) => void, target = 200) {
   const { pool } = r.db;
   const { fans } = r;
   const connected = fans.filter(
@@ -132,7 +128,7 @@ export async function normal(r: Rig, out: Report, onTick?: (seq: number) => void
     low = free(),
     backlog = 0;
   await pool.query('UPDATE matches SET next_due=now()');
-  while (head < 200) {
+  while (head < target) {
     await delay(150);
     const row = (
       await pool.query(
@@ -178,6 +174,6 @@ export async function normal(r: Rig, out: Report, onTick?: (seq: number) => void
   return {
     history,
     clocks,
-    valid: history.length === 200 && acknowledged === 200 && delivered.pass && low >= 256,
+    valid: history.length === target && acknowledged === target && delivered.pass && low >= 256,
   };
 }

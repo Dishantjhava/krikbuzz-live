@@ -123,3 +123,11 @@ Codex verified the 711137a baseline with 103 Vitest and 13 Playwright tests. It 
 ## Day 4 · Milestone 2 · Live chat
 
 Codex extended the existing upgrade handler with a separate chat cursor, shared room reads, Redis hints and database repair. The isolated tests use two processes, a loopback Redis proxy, delayed and rolled-back writes, dropped and repeated notifications, a paused join and a simulated full output buffer on one real socket. A TypeScript cleanup callback mismatch was corrected. A parallel run hit the existing free-memory guard during signup. With one Vitest worker the production build and 48 focused tests passed, retaining independent gateways and simultaneous requests.
+
+## Day 4 · Milestone 3 · Mobile integration and mixed traffic
+
+Codex added the Chat tab, bounded history, private composer, manual idempotent retries and cross-gateway browser tests. The test routes one browser's sockets and chat HTTP through the second process. Local Chrome checks cover offline catch-up, account changes, scroll anchoring, keyboard composition and six viewport widths. Codex inspected the 390 and 1440 px screenshots saved outside tracked source.
+
+Codex ran the separate 30-delivery workload on two Node gateways. All 1,500 ball callbacks and 288 chat receipts matched. The full-buffer socket used an injected buffered amount on a real connection. Slow inference, block and outage cases also used deterministic fixtures. The Cloudflare smoke command was left unrun because free quota and billing status could not be confirmed. No live moderation accuracy or internet performance is claimed.
+
+Final integration passed 111 Vitest tests with one worker, 16 Playwright tests, type checking and production build. The initial formatting check flagged the new performance table. The test schemas, Redis channels and watermarks were absent after cleanup. All nine previous reports and existing migrations were preserved. Human review and push remain separate.

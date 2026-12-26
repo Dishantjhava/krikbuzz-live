@@ -1,0 +1,278 @@
+{
+  "name": "chat",
+  "started": "2026-12-26T18:39:47.058Z",
+  "revision": "35e899c29d9fcc108f5be4e1e9c9d980d062bba6",
+  "uncommittedHarness": true,
+  "sourceSha256": "60be7b12b587fb4fd399e28cb366c0cc788417d78a341336be4b4b6b8677f9d8",
+  "node": "v24.14.1",
+  "os": "Windows_NT 10.0.26300",
+  "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+  "ramMiB": 15805,
+  "freeBeforeMiB": 2400,
+  "postgres": "17.12",
+  "redis": "7.4.12",
+  "connected": 50,
+  "subscribers": 2,
+  "perGateway": [25, 25],
+  "protocols": [5, 5, 40],
+  "durationSec": 78.26,
+  "generated": 30,
+  "acknowledged": 30,
+  "peakPendingSample": 1,
+  "lowMiB": 1951,
+  "clocks": [
+    { "at": 1798310390748, "offsetMs": 0.91, "rttMs": 1.85 },
+    { "at": 1798310413867, "offsetMs": -0.56, "rttMs": 1.37 },
+    { "at": 1798310439296, "offsetMs": -0.12, "rttMs": 1.24 },
+    { "at": 1798310464915, "offsetMs": -2.33, "rttMs": 1.53 },
+    { "at": 1798310468978, "offsetMs": -1.94, "rttMs": 1.6 }
+  ],
+  "delivered": {
+    "pass": true,
+    "checks": {
+      "expected": 1500,
+      "received": 1500,
+      "applied": 1500,
+      "missing": 0,
+      "rawDuplicates": 0,
+      "suppressed": 0,
+      "duplicateApplied": 0,
+      "outOfOrder": 0,
+      "mismatch": 0,
+      "invalid": 0,
+      "unexpected": 0
+    },
+    "issues": [],
+    "marginMs": 5.17,
+    "rawMs": {
+      "n": 1500,
+      "min": 28.91,
+      "mean": 76.92,
+      "median": 71.27,
+      "p95": 129.97,
+      "p99": 138.15,
+      "max": 138.84
+    },
+    "latencyMs": {
+      "n": 1500,
+      "min": 28.35,
+      "mean": 76.39,
+      "median": 71.01,
+      "p95": 129.41,
+      "p99": 137.59,
+      "max": 138.28
+    },
+    "worst": { "client": 48, "seq": 15, "ms": 138.28 },
+    "maxGap": { "seq": 24, "ms": 2644 },
+    "cutoffMs": {
+      "n": 700,
+      "min": 38.98,
+      "mean": 75.8,
+      "median": 69.19,
+      "p95": 136.29,
+      "p99": 137.97,
+      "max": 138.28
+    },
+    "settlementMs": {
+      "n": 600,
+      "min": 28.35,
+      "mean": 68.57,
+      "median": 67.9,
+      "p95": 129.2,
+      "p99": 130.55,
+      "max": 131.18
+    },
+    "cutoffGapMs": {
+      "n": 13,
+      "min": 2510,
+      "mean": 2535.54,
+      "median": 2527,
+      "p95": 2630,
+      "p99": 2630,
+      "max": 2630
+    },
+    "settlementGapMs": {
+      "n": 12,
+      "min": 2506,
+      "mean": 2532.92,
+      "median": 2529.5,
+      "p95": 2576,
+      "p99": 2576,
+      "max": 2576
+    }
+  },
+  "provider": "test double",
+  "senders": 8,
+  "readers": 8,
+  "chatRows": 36,
+  "expected": 288,
+  "received": 288,
+  "slowBufferBytes": 65536,
+  "slowClosed": true,
+  "submitToCallbackMs": {
+    "n": 240,
+    "min": 48.54,
+    "mean": 120.84,
+    "median": 113.76,
+    "p95": 181.1,
+    "p99": 183.59,
+    "max": 183.81
+  },
+  "delayedToCallbackMs": {
+    "n": 48,
+    "min": 759.3,
+    "mean": 830.15,
+    "median": 833.03,
+    "p95": 870.7,
+    "p99": 870.82,
+    "max": 870.82
+  },
+  "httpMs": {
+    "allowed": {
+      "n": 30,
+      "min": 47.26,
+      "mean": 115.67,
+      "median": 109.76,
+      "p95": 178.75,
+      "p99": 179.29,
+      "max": 179.29
+    },
+    "injected700": {
+      "n": 6,
+      "min": 756.94,
+      "mean": 826.37,
+      "median": 829.55,
+      "p95": 866.36,
+      "p99": 866.36,
+      "max": 866.36
+    },
+    "blocked": {
+      "n": 6,
+      "min": 72.59,
+      "mean": 94.19,
+      "median": 89.7,
+      "p95": 131.29,
+      "p99": 131.29,
+      "max": 131.29
+    },
+    "unavailable": {
+      "n": 6,
+      "min": 77.09,
+      "mean": 92.15,
+      "median": 81.86,
+      "p95": 138.62,
+      "p99": 138.62,
+      "max": 138.62
+    }
+  },
+  "errors": 0,
+  "boardFrames": 200,
+  "sync": 45,
+  "oracle": {
+    "picks": 40,
+    "awards": 32,
+    "pending": 8,
+    "voids": 0,
+    "bucketPairs": 6,
+    "completed": 4,
+    "partial": 0,
+    "extras": 3,
+    "settlementMs": {
+      "n": 4,
+      "min": 76.24,
+      "mean": 187.61,
+      "median": 199.83,
+      "p95": 274.52,
+      "p99": 274.52,
+      "max": 274.52
+    }
+  },
+  "predictions": {
+    "requestsMs": {
+      "offer": {
+        "n": 7,
+        "min": 19.5,
+        "mean": 31.02,
+        "median": 25.46,
+        "p95": 60.54,
+        "p99": 60.54,
+        "max": 60.54
+      },
+      "accepted": {
+        "n": 40,
+        "min": 30.21,
+        "mean": 60.81,
+        "median": 59.62,
+        "p95": 110.09,
+        "p99": 134.78,
+        "max": 134.78
+      }
+    },
+    "bursts": [
+      { "size": 8, "elapsedMs": 70.96, "requestsPerSec": 112.74 },
+      { "size": 8, "elapsedMs": 136.13, "requestsPerSec": 58.77 },
+      { "size": 8, "elapsedMs": 62.82, "requestsPerSec": 127.35 },
+      { "size": 8, "elapsedMs": 66.6, "requestsPerSec": 120.12 },
+      { "size": 8, "elapsedMs": 75.81, "requestsPerSec": 105.53 }
+    ]
+  },
+  "workers": [
+    {
+      "cpuPct": 5.25,
+      "peakRssMiB": 213.07,
+      "loopP99Ms": 20.99,
+      "loopMaxMs": 41.42,
+      "peakPool": 10,
+      "peakBusy": 3,
+      "checkoutMs": {
+        "n": 2581,
+        "min": 0.01,
+        "mean": 0.58,
+        "median": 0.15,
+        "p95": 0.32,
+        "p99": 24.73,
+        "max": 52.56
+      },
+      "publicRankMs": {
+        "n": 5,
+        "min": 7.89,
+        "mean": 8.66,
+        "median": 8.3,
+        "p95": 10.05,
+        "p99": 10.05,
+        "max": 10.05
+      },
+      "personalRankMs": null
+    },
+    {
+      "cpuPct": 5.1,
+      "peakRssMiB": 250.8,
+      "loopP99Ms": 21.12,
+      "loopMaxMs": 41.52,
+      "peakPool": 10,
+      "peakBusy": 3,
+      "checkoutMs": {
+        "n": 2584,
+        "min": 0.02,
+        "mean": 0.57,
+        "median": 0.15,
+        "p95": 0.31,
+        "p99": 25.28,
+        "max": 44.2
+      },
+      "publicRankMs": {
+        "n": 5,
+        "min": 7.28,
+        "mean": 9.12,
+        "median": 8.99,
+        "p95": 11.6,
+        "p99": 11.6,
+        "max": 11.6
+      },
+      "personalRankMs": null
+    }
+  ],
+  "driver": { "cpuPct": 2.66, "peakRssMiB": 153.55, "loopP99Ms": 18.12, "loopMaxMs": 71.7 },
+  "pass": true,
+  "cleanup": { "schemaGone": true, "subscribers": 0, "watermark": 0 }
+}

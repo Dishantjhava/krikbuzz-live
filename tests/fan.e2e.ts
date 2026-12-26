@@ -16,8 +16,10 @@ import type { Ball, Outcome } from '../shared/cricket.ts';
 import { installGateway } from '../server/gateway.ts';
 import { createRedisClient } from '../server/redis.ts';
 import { transaction } from '../server/database.ts';
+import { testModerate } from './chat-fixture.ts';
 
 type Demo = {
+  seedChat: () => Promise<void>;
   secondGateway: () => Promise<string>;
   seedPicks: (count: number) => Promise<void>;
   settle: () => Promise<void>;
@@ -34,7 +36,7 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
     const prefix = 'browser:' + db.schema;
     const secret = randomBytes(48).toString('hex');
     const redis = createRedisClient(() => {});
-    let app = await createApi(db.pool, secret);
+    let app = await createApi(db.pool, secret, { moderate: testModerate });
     let second: ChildProcess | undefined;
     const temp = createServer();
     temp.listen(0, '127.0.0.1');
@@ -81,7 +83,7 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
       };
       async function restart() {
         await app.close();
-        app = await createApi(db.pool, secret);
+        app = await createApi(db.pool, secret, { moderate: testModerate });
         await start();
       }
       async function backfill(count: number) {
@@ -106,6 +108,13 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
         while (await settleNext(db.pool)) {}
       }
       await use({
+        async seedChat() {
+          await db.pool
+            .query(`INSERT INTO users(email,name,password_hash) VALUES ('history@example.test','History','disabled');
+          INSERT INTO chat_heads VALUES ('demo',140);
+          INSERT INTO chat_messages(match_id,seq,user_id,sender,text)
+          SELECT 'demo',i,id,'Fan 0123abcd','Match update '||i FROM users CROSS JOIN generate_series(1,140) i WHERE email='history@example.test'`);
+        },
         async secondGateway() {
           second = fork(new URL('./load/worker.ts', import.meta.url), [], {
             execArgv: ['--import', 'tsx'],
@@ -387,6 +396,198 @@ withMatch(
       () => (window as Window & { scores?: Set<string> }).scores?.size,
     );
     expect(rendered).toBeLessThanOrEqual(2);
+  },
+);
+
+async function chatTab(page: Page) {
+  await page.getByRole('link', { name: 'Chat', exact: true }).click();
+  await expect(page.locator('.chat-state')).toHaveText('Live');
+}
+async function say(page: Page, text: string) {
+  await page.getByLabel('Chat message', { exact: true }).fill(text);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+}
+withMatch(
+  'chat reaches a second gateway, survives refresh and offline periods, keeps the score live on denial',
+  async ({ page, browser, demo }) => {
+    const second = await demo.secondGateway();
+    const b = await browser.newPage();
+    try {
+      const sockets: string[] = [];
+      b.on('websocket', (ws) => sockets.push(ws.url()));
+      await b.addInitScript((host) => {
+        const Native = window.WebSocket;
+        window.WebSocket = class extends Native {
+          constructor(url: string | URL, protocols?: string | string[]) {
+            const dest = new URL(url);
+            dest.host = new URL(host).host;
+            super(dest, protocols);
+          }
+        };
+      }, second);
+      await b.route('**/api/matches/demo/chat*', async (route) => {
+        const dest = new URL(route.request().url());
+        dest.host = new URL(second).host;
+        await route.fulfill({ response: await route.fetch({ url: dest.href }) });
+      });
+      await page.goto(demo.url);
+      await chatTab(page);
+      await expect(page.locator('.chat-empty')).toBeVisible();
+      await page.getByRole('button', { name: 'Sign in to chat' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await loginFan(page, demo, 'Anika');
+      await loginFan(b, demo, 'Vikram');
+      await Promise.all([chatTab(b), chatTab(page)]);
+      expect(sockets.some((url) => url.startsWith(second + '/ws/chat?'))).toBe(true);
+      const input = page.getByLabel('Chat message', { exact: true });
+      await input.focus();
+      await input.fill('क्या छक्का है! 🏏');
+      await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+      await expect(input).toBeFocused();
+      await input.press('Enter');
+      for (const viewer of [page, b])
+        await expect(viewer.locator('.chat li p')).toHaveText(['क्या छक्का है! 🏏']);
+      await page.reload();
+      await expect(page.locator('.chat li p')).toHaveCount(1);
+      await b.context().setOffline(true);
+      await expect(b.locator('.chat-state')).toHaveText('Offline');
+      await say(page, 'Great fielding at the boundary.');
+      await expect(page.locator('.chat li p')).toHaveCount(2);
+      await b.context().setOffline(false);
+      await expect(b.locator('.chat li p')).toHaveCount(2);
+      await say(b, 'What a finish!');
+      await expect(page.locator('.chat li p')).toHaveCount(3);
+      await say(page, 'Fixture deny');
+      await expect(page.locator('.chat form')).toContainText('Message blocked');
+      await say(page, 'Fixture outage');
+      await expect(page.locator('.chat form')).toContainText('Moderation unavailable');
+      await demo.play(4);
+      await expect(page.locator('.total')).toContainText('61/1');
+      for (const viewer of [page, b]) await expect(viewer.locator('.chat li p')).toHaveCount(3);
+      await input.fill('');
+      for (const width of [320, 375, 390, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+        expect((await page.locator('.chat .primary').boundingBox())!.height).toBeGreaterThanOrEqual(
+          44,
+        );
+        if ((width === 390 || width === 1440) && process.env.CAPTURE_CHAT === '1') {
+          await page.evaluate(() => {
+            (document.activeElement as HTMLElement)?.blur();
+            return document.fonts.ready;
+          });
+          await page.screenshot({
+            path: 'playwright-report/day4/chat-' + width + '.png',
+            fullPage: true,
+            animations: 'disabled',
+          });
+        }
+      }
+      await page.locator('button.account').click();
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await expect(page.locator('.chat li p')).toHaveCount(3);
+      await expect(page.locator('.chat textarea')).toHaveCount(0);
+    } finally {
+      await b.close();
+    }
+  },
+);
+withMatch(
+  'chat limits a sixth attempt, supports long safe text and preserves reading position',
+  async ({ page, demo }) => {
+    await demo.seedChat();
+    await page.setViewportSize({ width: 320, height: 800 });
+    await loginFan(page, demo, 'LongName'.repeat(8));
+    await chatTab(page);
+    const list = page.locator('.chat ol');
+    await expect(list.locator('[data-seq]')).toHaveCount(30);
+    await list.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await page.getByText('Older messages').click();
+    await expect(list.locator('[data-seq]')).toHaveCount(60);
+    const position = await list.evaluate((el) => el.scrollTop);
+    expect(position).toBeGreaterThan(0);
+    const input = page.locator('.chat textarea');
+    await input.fill('🏏'.repeat(281));
+    await expect(page.locator('.chat .primary')).toBeDisabled();
+    await say(page, '<b>Four</b>' + 'x'.repeat(269));
+    await expect(page.locator('.chat-jump')).toBeVisible();
+    expect(await list.evaluate((el) => el.scrollTop)).toBe(position);
+    await page.locator('.chat-jump').click();
+    await expect(list.locator('li p').last()).toContainText('<b>Four</b>');
+    await expect(list.locator('li p b')).toHaveCount(0);
+    expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(page.locator('.chat-state')).toHaveText('Live');
+    for (let i = 2; i <= 5; i++) {
+      await say(page, 'Cheer ' + i);
+      await expect(input).toHaveValue('');
+    }
+    await say(page, 'Sixth');
+    await expect(page.locator('.chat form')).toContainText('Rate limit');
+    await expect(page.locator('.chat .primary')).toBeDisabled();
+    await expect(page.locator('.chat .primary')).toBeEnabled({ timeout: 12000 });
+    await input.focus();
+    await input.press('Tab');
+    await expect(page.locator('.chat .primary')).toBeFocused();
+  },
+);
+withMatch(
+  'chat retries an uncertain post only on request and clears private state on logout',
+  async ({ page, demo }) => {
+    await loginFan(page, demo, 'First account');
+    await chatTab(page);
+    const keys: string[] = [];
+    await page.route('**/api/matches/demo/chat', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      keys.push(route.request().headers()['idempotency-key']!);
+      if (keys.length !== 1) return route.continue();
+      await route.fetch();
+      await route.abort();
+    });
+    await say(page, 'Great catch!');
+    await expect(page.locator('.chat form')).toContainText('Delivery uncertain');
+    await expect(page.locator('.chat li p')).toHaveCount(1);
+    expect(keys.length).toBe(1);
+    await page.getByRole('button', { name: 'Retry send' }).click();
+    await expect(page.locator('.chat form')).toContainText('Message sent');
+    expect(keys.length === 2 && !!keys[0] && keys[0] === keys[1]).toBe(true);
+    await expect(page.locator('.chat li p')).toHaveCount(1);
+    await page.evaluate(() => {
+      const original = window.fetch;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      Object.assign(window, { release });
+      window.fetch = async (input, init) => {
+        const res = await original(input, init);
+        if (String(input).endsWith('/chat') && init?.method === 'POST') {
+          Object.assign(window, { held: true });
+          await gate;
+        }
+        return res;
+      };
+    });
+    await say(page, 'Fixture deny');
+    await page.waitForFunction(() => (window as any).held);
+    await page.locator('button.account').click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Sign in to chat' }).click();
+    await page.getByText('New here? Create account').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name').fill('Second account');
+    await dialog.getByLabel('Email').fill('second@example.test');
+    await dialog.getByLabel('Password').fill(randomBytes(20).toString('hex'));
+    await dialog.getByRole('button', { name: 'Create account', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.evaluate(() => (window as any).release());
+    await expect(page.locator('.chat textarea')).toHaveValue('');
+    await expect(page.locator('.chat form')).not.toContainText('Message blocked');
+    await expect(page.locator('.chat li p')).toHaveCount(1);
   },
 );
 
