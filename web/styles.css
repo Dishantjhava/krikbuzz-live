@@ -9,6 +9,17 @@
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
+
+.line-origin {
+  color: #52647c;
+  font-weight: 500;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.feed .detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 * {
   box-sizing: border-box;
 }

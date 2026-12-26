@@ -131,3 +131,7 @@ Codex added the Chat tab, bounded history, private composer, manual idempotent r
 Codex ran the separate 30-delivery workload on two Node gateways. All 1,500 ball callbacks and 288 chat receipts matched. The full-buffer socket used an injected buffered amount on a real connection. Slow inference, block and outage cases also used deterministic fixtures. The Cloudflare smoke command was left unrun because free quota and billing status could not be confirmed. No live moderation accuracy or internet performance is claimed.
 
 Final integration passed 111 Vitest tests with one worker, 16 Playwright tests, type checking and production build. The initial formatting check flagged the new performance table. The test schemas, Redis channels and watermarks were absent after cleanup. All nine previous reports and existing migrations were preserved. Human review and push remain separate.
+
+## Day 4 · Delivery lines
+
+Codex implemented and tested migration 007, the worker, provider boundary and feed. A review removed unsupported dismissal and free-hit wording. Local fixtures cover valid and invented lines, expired ownership, rollback, reconnect and shutdown. No generation calls were made. Separately, Dishant previously observed two synthetic moderation decisions matching expectations with HTTP 200 at 1300 and 270 ms, migration 006 applied and eight chat tests passing. Those observations cover moderation only.

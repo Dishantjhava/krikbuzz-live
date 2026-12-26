@@ -2,6 +2,7 @@ import { Component, createRef, useState, useEffect, type ReactNode } from 'react
 import { ChevronDown, Radio, ArrowRight } from 'lucide-react';
 import type { Ball, Snapshot } from '../shared/cricket.ts';
 import { Dot } from './Hero.tsx';
+import { useLines } from './lines.ts';
 
 const filters = ['All deliveries', 'Boundaries', 'Wickets', 'Extras'];
 
@@ -47,11 +48,11 @@ function outcomeText(b: Ball) {
     case 6:
       return 'SIX!';
     case 'W':
-      return 'OUT! Bowled';
+      return 'OUT! Wicket';
     case 'Wd':
       return 'Wide · 1 extra';
     case 'Nb':
-      return 'No-ball · Free hit next';
+      return 'No-ball · 1 extra';
     case 'B':
       return 'Bye · 1 extra';
   }
@@ -69,6 +70,7 @@ export function Feed({ match, openAll }: { match: Snapshot; openAll?: () => void
   // Load the current round only on the dedicated history tab. Reuse sequences
   // already displayed and fetch again only if the rolling window skips a gap.
   const start = match.firstSeq ?? 1;
+  const lines = useLines(start, match.seq, !openAll);
   const cursor = history.at(-1)?.seq ?? start - 1;
   const needsHistory = !openAll && cursor < oldest - 1;
   useEffect(() => {
@@ -135,7 +137,10 @@ export function Feed({ match, openAll }: { match: Snapshot; openAll?: () => void
               <strong>
                 {surname(b.bowler)} <span>to</span> {surname(b.batter)}
               </strong>
-              <div className={'text-' + b.outcome}>{outcomeText(b)}</div>
+              <div className={'text-' + b.outcome}>
+                {lines.get(b.seq)?.line ?? outcomeText(b)}{' '}
+                <small className="line-origin">{lines.get(b.seq)?.source ?? 'Scorebook'}</small>
+              </div>
             </div>
             <div className="mini">
               {b.innings === 1 ? 'IND' : 'AUS'}{' '}

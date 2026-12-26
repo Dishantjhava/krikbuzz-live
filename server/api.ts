@@ -8,6 +8,7 @@ import { advance, after, snapshots } from './matches.ts';
 import { installPredictions } from './predictions.ts';
 import { installLeaderboard } from './leaderboard.ts';
 import { installChat } from './chat.ts';
+import { installInsights } from './insights.ts';
 
 export async function createApi(
   pool: Pool,
@@ -44,6 +45,7 @@ export async function createApi(
   await installAuth(app, pool);
   installPredictions(app, pool);
   installLeaderboard(app, pool);
+  installInsights(app, pool);
   installChat(app, pool, secret, chat);
   app.get('/api/health', async () => ({ status: 'ok' }));
   app.get('/api/matches', async (_, reply) => {

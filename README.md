@@ -256,3 +256,9 @@ git diff --check
 ```
 
 The capture flag writes ignored `playwright-report/day4/chat-390.png` and `chat-1440.png`. The optional load command writes a new timestamped JSON under `benchmarks/day4/`. See [the results](PERFORMANCE.md#day-4--chat-and-score-traffic) and [recovery design](ARCHITECTURE.md#day-4--chat-ordering-and-recovery). For an interactive test of quota failure, start a separate local API with `AI_DAILY_REQUESTS=0` in the shell. On a fresh valid attempt expect 503 while the score keeps updating. Ordinary successful posts in the application invoke the real provider, so check billing before sending.
+
+## Delivery commentary
+
+Migration 007 creates a scorebook entry alongside each new ball. Existing balls remain readable without a paid backfill. The feed shows the recorded result immediately. With server generation enabled, one shared writer result can upgrade that row. Scorebook means no verified model line is available. A wicket alone cannot establish how a batter was dismissed.
+
+Generation defaults off. Keep the example model IDs and AI_GENERATION_ENABLED=false for ordinary use. Only the server reads credentials. Chat moderation has its own switch and budget. No generation smoke test or live coverage is implied by local tests.

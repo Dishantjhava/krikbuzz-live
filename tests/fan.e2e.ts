@@ -180,7 +180,8 @@ withMatch(
     await expect(page.locator('.feed li')).toHaveCount(55);
     await page.getByLabel('Filter deliveries').selectOption('Wickets');
     await expect(page.locator('.feed li')).toHaveCount(1);
-    await expect(page.locator('.feed li')).toContainText('OUT! Bowled');
+    await expect(page.locator('.feed li')).toContainText('OUT! Wicket');
+    await expect(page.locator('.feed li')).not.toContainText(/Bowled|Caught/i);
     await context.setOffline(true);
     await expect(page.locator('.badge')).toHaveText('Offline');
     await expect(page.locator('.total')).toContainText('57/1');

@@ -9,9 +9,19 @@ import { startOutbox } from './outbox.ts';
 import { redisPublisher } from './publication.ts';
 import { startSettlement } from './settlement.ts';
 import { cloudflare } from './moderation.ts';
+import { Generation, workersAI } from './generation.ts';
+import { startWriter } from './commentary.ts';
 
 const { url, secret } = localConfig();
-const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000 });
+const enabled = process.env.AI_GENERATION_ENABLED === 'true';
+const pool = new Pool({
+  connectionString: url,
+  connectionTimeoutMillis: 5000,
+  options: enabled ? '-c krikbuzz.generate=on' : undefined,
+});
+const ai = enabled
+  ? new Generation(pool, workersAI(process.env), Number(process.env.AI_GENERATION_UNITS ?? 20))
+  : undefined;
 pool.on('error', (error) => console.error('Idle database connection closed', error.message));
 await migrate(pool);
 const app = await createApi(pool, secret, {
@@ -33,13 +43,14 @@ const publisher = redisPublisher((error) => {
 }, process.env.REDIS_CHANNEL_PREFIX);
 const stopOutbox = startOutbox(pool, publisher.publish, app.log);
 const stopSettlement = startSettlement(pool, (message) => app.log.warn(message));
+const stopWriter = ai ? startWriter(ai) : async () => {};
 const stopSimulator = startSimulator(pool, (error) => app.log.error(error));
 let closing = false;
 async function shutdown() {
   if (closing) return;
   closing = true;
   try {
-    await Promise.all([stopSimulator(), stopOutbox(), stopSettlement(), app.close()]);
+    await Promise.all([stopSimulator(), stopOutbox(), stopSettlement(), stopWriter(), app.close()]);
   } finally {
     publisher.close();
     await pool.end();
