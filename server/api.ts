@@ -7,8 +7,13 @@ import { installAuth } from './auth.ts';
 import { advance, after, snapshots } from './matches.ts';
 import { installPredictions } from './predictions.ts';
 import { installLeaderboard } from './leaderboard.ts';
+import { installChat } from './chat.ts';
 
-export async function createApi(pool: Pool, secret: string) {
+export async function createApi(
+  pool: Pool,
+  secret: string,
+  chat?: Parameters<typeof installChat>[3],
+) {
   const app = Fastify({
     bodyLimit: 16_384,
     logger: { level: 'warn', redact: ['req.headers.authorization', 'req.body'] },
@@ -39,6 +44,7 @@ export async function createApi(pool: Pool, secret: string) {
   await installAuth(app, pool);
   installPredictions(app, pool);
   installLeaderboard(app, pool);
+  installChat(app, pool, secret, chat);
   app.get('/api/health', async () => ({ status: 'ok' }));
   app.get('/api/matches', async (_, reply) => {
     reply.header('cache-control', 'no-store');

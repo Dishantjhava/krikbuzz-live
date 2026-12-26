@@ -8,6 +8,7 @@ import { measure } from './metrics.ts';
 import { Fan } from '../../server/replay.ts';
 import { settleNext, startSettlement } from '../../server/settlement.ts';
 import { probe } from './probe.ts';
+import { testModerate } from '../chat-fixture.ts';
 
 const schema = process.env.LOAD_SCHEMA ?? '';
 if (!process.send || !/^test_[a-f0-9]{32}$/.test(schema)) throw Error('Missing isolated schema');
@@ -18,7 +19,7 @@ const pool = new Pool({
 });
 const mode = process.env.LOAD_MODE;
 const samples = mode === 'day3' || mode === 'checkpoint' ? probe(pool) : undefined;
-const app = await createApi(pool, process.env.JWT_SECRET!);
+const app = await createApi(pool, process.env.JWT_SECRET!, { moderate: testModerate, daily: 1000 });
 const prefix = (mode === 'browser' ? 'browser:' : 'load:') + schema;
 installGateway(app, pool, { prefix });
 const address = await app.listen({ host: '127.0.0.1', port: 0 });

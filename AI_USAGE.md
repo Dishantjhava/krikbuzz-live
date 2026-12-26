@@ -115,3 +115,7 @@ Codex reviewed the existing admission, settlement, migration, replay and privacy
 Codex wrote the reproduction instructions, measurement boundaries, limitations and interview prompts. Review images stay in ignored output. The only runtime change was the separately committed shutdown correction. Roles, design and migrations stayed unchanged. Dishant's earlier manual check is separate from this automated evidence. Push and deployed-link verification remain pending.
 
 Final local checks passed 103 Vitest tests across 13 files, all 13 Playwright tests, type checking, Vite build and Prettier. Codex inspected four review screenshots, verified the original Day 2 benchmark hashes and observed zero isolated PostgreSQL schemas, temporary Redis channels or test watermarks after the suite. Both Compose services were healthy.
+
+## Day 4 · Milestone 1 · Moderated chat
+
+Codex verified the 711137a baseline with 103 Vitest and 13 Playwright tests. It checked the Cloudflare model contract and linked schema, implemented authenticated posting, public paged history, a database-clock rolling limit, a shared budget and strict classification. Test workers use an injected deterministic moderator. The focused API, chat and prediction run passed 21 tests including simultaneous cross-process requests. Credential presence was checked without reading values into the report. Available free quota and billing could not be established, so no live model inference was run.

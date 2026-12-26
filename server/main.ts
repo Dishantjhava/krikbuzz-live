@@ -8,12 +8,16 @@ import { startSimulator } from './matches.ts';
 import { startOutbox } from './outbox.ts';
 import { redisPublisher } from './publication.ts';
 import { startSettlement } from './settlement.ts';
+import { cloudflare } from './moderation.ts';
 
 const { url, secret } = localConfig();
 const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000 });
 pool.on('error', (error) => console.error('Idle database connection closed', error.message));
 await migrate(pool);
-const app = await createApi(pool, secret);
+const app = await createApi(pool, secret, {
+  moderate: cloudflare(process.env),
+  daily: Number(process.env.AI_DAILY_REQUESTS ?? 100),
+});
 installGateway(app, pool);
 const serve = process.argv.includes('--serve');
 if (serve) {
