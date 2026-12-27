@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { styles } from './ai-schema.ts';
 import type { Pool } from 'pg';
 import type { Match } from '../shared/cricket.ts';
 import { batting, oversOf, sum, type Book, type Moment, type Recap } from '../shared/book.ts';
@@ -121,13 +122,14 @@ export function summaryTask(book: Book) {
   }
   return {
     fallback: compose(options.slice(0, 3), 'full'),
+    factIds: options.map((m) => m.id),
     prompt:
-      'Compose an innings recap. Pick and order three distinct fact IDs. Return only JSON {"ids":["id","id","id"],"style":"full"} where style is full for sentences or short for captions. Facts ' +
+      'Return JSON only. Order exactly three different supplied fact IDs in ids. Use style full for sentences or short for captions. Facts ' +
       JSON.stringify(options.map(({ id, clause }) => ({ id, clause }))),
     validate(raw: string) {
       try {
         const parsed = z
-          .strictObject({ ids: z.array(z.string()).length(3), style: z.enum(['full', 'short']) })
+          .strictObject({ ids: z.array(z.string()).length(3), style: z.enum(styles) })
           .parse(JSON.parse(raw));
         if (new Set(parsed.ids).size !== 3) return;
         const chosen = parsed.ids.map((id) => options.find((o) => o.id === id));

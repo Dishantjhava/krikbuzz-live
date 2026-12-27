@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { responseFormat } from './ai-schema.ts';
 import { transaction } from './database.ts';
 import { extractText, type TextShape, type Completion } from './ai-text.ts';
 export const models = {
@@ -110,12 +111,18 @@ async function readBody(res: Response, signal: AbortSignal, trace?: Diagnostic) 
 }
 export type Provider = {
   source: 'Workers AI' | 'Fixture';
-  run: (task: Task, prompt: string, signal: AbortSignal, trace?: Diagnostic) => Promise<Reply>;
+  run: (
+    task: Task,
+    prompt: string,
+    signal: AbortSignal,
+    trace?: Diagnostic,
+    factIds?: string[],
+  ) => Promise<Reply>;
 };
 export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
   return {
     source: 'Workers AI',
-    async run(task, prompt, signal, trace) {
+    async run(task, prompt, signal, trace, factIds) {
       const id = env.CLOUDFLARE_ACCOUNT_ID,
         secret = env.CLOUDFLARE_API_TOKEN;
       const model = env['AI_' + task.toUpperCase() + '_MODEL'] ?? models[task];
@@ -142,6 +149,7 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
               ? { max_tokens: output[task], temperature: 0 }
               : {
                   max_completion_tokens: output[task],
+                  response_format: responseFormat(task, factIds),
                   chat_template_kwargs: { enable_thinking: false },
                 }),
             stream: false,
@@ -201,9 +209,14 @@ export class Generation {
     private daily = 20,
     private timeout = 4000,
   ) {}
-  async call(task: Task, input: string, trace?: Diagnostic) {
+  async call(task: Task, input: string, trace?: Diagnostic, factIds?: string[]) {
     const prompt = promptVersion(task) + '\n' + input;
-    const reserve = Buffer.byteLength(prompt) + 256 + output[task];
+    const format = responseFormat(task, factIds);
+    const reserve =
+      Buffer.byteLength(prompt) +
+      (format ? Buffer.byteLength(JSON.stringify(format)) : 0) +
+      256 +
+      output[task];
     if (
       reserve > 4096 ||
       !Number.isSafeInteger(this.daily) ||
@@ -248,7 +261,7 @@ export class Generation {
       let response: Reply;
       try {
         response = await Promise.race([
-          this.provider.run(task, prompt, controller.signal, trace),
+          this.provider.run(task, prompt, controller.signal, trace, factIds),
           new Promise<Reply>((resolve) => {
             timer = setTimeout(() => {
               // Reading an optional error code must not undo an observed rate limit.

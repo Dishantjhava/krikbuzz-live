@@ -515,6 +515,40 @@ it('distinguishes invalid Ask plans after a completed Gemma response without lea
   }
 });
 
+it('restricts the summary schema to the frozen facts and never repairs invalid selections', async () => {
+  for (const mode of ['valid', 'duplicate', 'unknown', 'extra', 'style']) {
+    let matched = false;
+    const r = await check(
+      async (_, init) => {
+        const request = JSON.parse(String(init!.body));
+        const ids: string[] = JSON.parse(request.messages[0].content.split('Facts ')[1]).map(
+          (f: { id: string }) => f.id,
+        );
+        const schema = request.response_format.json_schema.schema;
+        matched = JSON.stringify(schema.properties.ids.items.enum) === JSON.stringify(ids);
+        const chosen = ids.slice(0, 3);
+        if (mode === 'duplicate') chosen[1] = chosen[0]!;
+        if (mode === 'unknown') chosen[1] = canary;
+        return choices(
+          JSON.stringify({
+            ids: chosen,
+            style: mode === 'style' ? canary : 'full',
+            ...(mode === 'extra' ? { text: canary } : {}),
+          }),
+        );
+      },
+      {},
+      [guard, '--task=summary'],
+    );
+    expect(matched).toBe(true);
+    expect(r).toMatchObject({
+      ok: mode === 'valid',
+      attempts: ['summary'],
+      reservations: ['summary'],
+    });
+  }
+});
+
 it('checks the independent Ask expectation before admission and isolates other selectors', async () => {
   const parser = vi.spyOn(ask, 'interpret');
   try {

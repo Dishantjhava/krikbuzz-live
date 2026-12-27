@@ -83,7 +83,12 @@ export async function runSmoke(
           trace.reason = 'smoke_expectation_mismatch';
         } else {
           session ??= open();
-          const response = await session.ai.call(task, spec.prompt, trace);
+          const response = await session.ai.call(
+            task,
+            spec.prompt,
+            trace,
+            'factIds' in spec ? spec.factIds : undefined,
+          );
           if (response.text) {
             if ('check' in spec) {
               const result = spec.check(response.text);

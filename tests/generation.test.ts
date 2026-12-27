@@ -4,6 +4,8 @@ import { workersAI, Generation, models, type Provider } from '../server/generati
 import { testDatabase } from './db.ts';
 import { play } from './overs.ts';
 import { processOne } from '../server/commentary.ts';
+import { tools } from '../server/ai-schema.ts';
+const ids = ['1-1-10-score', '1-1-10-wickets', '1-1-10-legal', '1-1-10-bat'];
 
 it('uses bounded non-streaming model-specific requests and rejects mismatched envelopes without network', async () => {
   const env = { CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32), CLOUDFLARE_API_TOKEN: 'synthetic' };
@@ -24,7 +26,7 @@ it('uses bounded non-streaming model-specific requests and rejects mismatched en
           : { choices: [{ message: { content: '{}' } }] };
       return Response.json({ success: true, result: { ...result, usage: { total_tokens: 32 } } });
     };
-    const res = await workersAI(env, fake).run(task, 'synthetic', signal);
+    const res = await workersAI(env, fake).run(task, 'synthetic', signal, undefined, ids);
     expect(res).toEqual({ status: 200, text: task === 'commentary' ? 'Four!' : '{}', tokens: 32 });
   }
   for (const json of [
@@ -59,6 +61,39 @@ it('accepts one assistant choice on both models without a CLI trace, preserving 
           ? { max_tokens: 48, temperature: 0 }
           : {
               max_completion_tokens: task === 'ask' ? 120 : 220,
+              response_format: {
+                type: 'json_schema',
+                json_schema: {
+                  name: task === 'ask' ? 'match_plan_v1' : 'innings_recap_v1',
+                  schema:
+                    task === 'ask'
+                      ? {
+                          type: 'object',
+                          additionalProperties: false,
+                          required: ['tool', 'innings'],
+                          properties: {
+                            tool: { type: 'string', enum: tools },
+                            innings: { type: 'integer', enum: [1, 2] },
+                            player: { type: 'string' },
+                          },
+                        }
+                      : {
+                          type: 'object',
+                          additionalProperties: false,
+                          required: ['ids', 'style'],
+                          properties: {
+                            ids: {
+                              type: 'array',
+                              minItems: 3,
+                              maxItems: 3,
+                              uniqueItems: true,
+                              items: { type: 'string', enum: ids },
+                            },
+                            style: { type: 'string', enum: ['full', 'short'] },
+                          },
+                        },
+                },
+              },
               chat_template_kwargs: { enable_thinking: false },
             }),
       });
@@ -77,7 +112,9 @@ it('accepts one assistant choice on both models without a CLI trace, preserving 
         },
       });
     });
-    expect(await provider.run(task, 'synthetic', new AbortController().signal)).toEqual({
+    expect(
+      await provider.run(task, 'synthetic', new AbortController().signal, undefined, ids),
+    ).toEqual({
       status: 200,
       text: 'Four!',
       tokens: 21,
@@ -105,7 +142,7 @@ it('charges failures, enforces aggregate daily lanes, isolates chat and cools do
     expect(calls).toBe(4);
     await Promise.all([a.call('ask', 'q'), b.call('ask', 'q'), b.call('ask', 'q')]);
     expect(calls).toBe(6);
-    await a.call('summary', 'q');
+    await a.call('summary', 'q', undefined, ids);
     expect(calls).toBe(7);
     const c = new Generation(pool, provider, 2);
     await c.call('ask', 'q');

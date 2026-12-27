@@ -6,20 +6,7 @@ import { batting, oversOf, type Book, type Answer, type Focus } from '../shared/
 import { bookAt } from './book.ts';
 import type { Generation } from './generation.ts';
 
-const tools = [
-  'leader',
-  'player',
-  'score',
-  'wicketsTaken',
-  'wicketsLost',
-  'boundaries',
-  'sixes',
-  'fours',
-  'highestOver',
-  'lastOver',
-  'lastFour',
-  'target',
-] as const;
+import { tools } from './ai-schema.ts';
 const planFields = z.strictObject({
   tool: z.string(),
   innings: z.number().int().min(1).max(2),
@@ -142,11 +129,13 @@ export function interpret(question: string, current: number, order: Team[]): Pla
 export function askTask(question: string, current: number, expected: Plan, order: Team[]) {
   return {
     prompt:
-      'Classify the cricket question. Return only JSON {"tool":"...","innings":1}. Tools ' +
-      tools.join(', ') +
-      '. For player only include "player" with full name ' +
-      (expected.player ?? '') +
-      '. Batting order ' +
+      'Return one JSON plan only. Top scorer: leader. Batter stats: player. Team total: score. ' +
+      'Bowling wickets: wicketsTaken. Batting dismissals: wicketsLost. Biggest or costliest over: highestOver. ' +
+      'Last completed over: lastOver. Last four overs: lastFour. Chase: target. Counts: boundaries, fours or sixes. ' +
+      (expected.player
+        ? 'For player use full name ' + expected.player + '. '
+        : 'Omit player for team or leader queries. ') +
+      'Batting order (innings 1, 2): ' +
       order.map((t) => teams[t].name).join(', ') +
       '. Taken or cost: bowling. Lost: batting. Default innings ' +
       current +

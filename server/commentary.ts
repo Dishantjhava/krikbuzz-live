@@ -59,7 +59,12 @@ export async function processOne(ai: Generation) {
     w.task === 'summary'
       ? summaryTask((await frozen(ai.pool, w.match_id, Number(w.seq)))!)
       : lineTask(w.event);
-  const response = await ai.call(w.task, spec.prompt);
+  const response = await ai.call(
+    w.task,
+    spec.prompt,
+    undefined,
+    'factIds' in spec ? spec.factIds : undefined,
+  );
   await finish(
     ai.pool,
     w,
