@@ -387,3 +387,9 @@ The [Gemma input schema](https://developers.cloudflare.com/workers-ai/models/gem
 ### Team wicket questions
 
 Resolve `wicketsTaken` against the opponent's batting innings and `wicketsLost` against the team's own innings using the pinned match order. The model must agree with both operation and innings. Count stored W events and reconcile against the recorded total. This measures team dismissals and makes no claim about an individual bowler. Evidence includes the pinned book and exact dismissal sequence list, empty for zero. An unstarted innings has no answer yet. A named team without direction needs clarification.
+
+### Ask validation diagnostics
+
+The Ask smoke runs the production question parser against its synthetic match. Before opening the Ask reservation it independently expects the leader operation, innings 1 and no player. A disagreement yields `smoke_expectation_mismatch` locally. The shared prompt, request settings and strict plan contract remain unchanged. The [Gemma messages schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-input.json) lists named JSON schema output. This path does not request it. No evidence from the discarded candidate identifies a formatting problem, and runtime support has not been tested.
+
+The adapter reports invalid provider envelope JSON as `invalid_json`. After successful extraction the shared plan checker distinguishes `invalid_plan_json`, `invalid_structure`, `unknown_operation`, `wrong_operation`, `wrong_innings` and `wrong_player`. Only a recognized operation, a one-based innings and an optional exact player are permitted. An unknown operation requires otherwise valid fields. Agreement with the server's interpretation is mandatory. The CLI prints only allowlisted diagnostics. The endpoint retains its generic rephrase response on validation failure. Only the pinned scorebook supplies statistics and evidence.

@@ -187,3 +187,9 @@ Codex reproduced a 1,501.40 ms missed final notification, changed shared reconci
 ## Day 4 · Recap reflow and question editing
 
 Codex reproduced a two-line 26 at 768 CSS pixels and added layout checks at six widths for two- and three-digit highlights. Browser automation covered question editing, focus, reduced viewport height, simulated Hindi composition and delivery evidence. Screenshots stay in the ignored playwright-report/day4-fixes directory. A physical phone keyboard remains unverified.
+
+## Day 4 · Ask plan diagnostics
+
+**Owner observations at c42dece.** Dishant reported an Ask response in 883 ms with HTTP 200, choices, a stop finish, final text present, no refusal or tool call and 124 total tokens. Validation returned `content_rejected` and exit 1. Total usage does not identify the completion length. The candidate was discarded. A separate summary check returned `budget` at admission in 31 ms with no HTTP status and exit 1. Both summary reservations had been consumed. This attempt made no summary inference.
+
+**Offline evidence.** Codex traced the fixture and endpoint to the same top-scorer operation and first innings. Two failing regression assertions showed that malformed plan JSON and an incorrect operation both collapsed to the same generic rejection. Synthetic completions now exercise separate diagnostics and the independent pre-admission fixture check. The original rejection remains unexplained. No live smoke, model setting, budget or summary change was made.

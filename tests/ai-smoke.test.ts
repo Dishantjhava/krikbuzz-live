@@ -1,4 +1,5 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
+import * as ask from '../server/ask.ts';
 import type { Pool } from 'pg';
 import { runSmoke } from '../scripts/ai.ts';
 import { Generation, models, workersAI, type Task } from '../server/generation.ts';
@@ -446,10 +447,135 @@ it('rejects a wrong scorebook operation and skips the recap', async () => {
   expect(r.attempts).toEqual(['commentary', 'ask']);
   expect(r.rows[1]).toMatchObject({
     verdict: 'rejected',
-    reason: 'content_rejected',
+    reason: 'wrong_operation',
     shape: 'choices',
   });
   expect(r.ok).toBe(false);
+});
+
+it('distinguishes invalid Ask plans after a completed Gemma response without leaking text', async () => {
+  const plan = { tool: 'leader', innings: 1 };
+  const json = JSON.stringify(plan);
+  for (const [content, reason] of [
+    [json, 'accepted'],
+    [canary, 'invalid_plan_json'],
+    [json + ' ' + canary, 'invalid_plan_json'],
+    ['null', 'invalid_structure'],
+    [JSON.stringify([plan]), 'invalid_structure'],
+    [JSON.stringify({ ...plan, innings: '1' }), 'invalid_structure'],
+    [JSON.stringify({ ...plan, innings: 0 }), 'invalid_structure'],
+    [JSON.stringify({ ...plan, extra: canary }), 'invalid_structure'],
+    [JSON.stringify({ ...plan, tool: canary }), 'unknown_operation'],
+    [JSON.stringify({ ...plan, tool: 'score' }), 'wrong_operation'],
+    [JSON.stringify({ ...plan, innings: 2 }), 'wrong_innings'],
+    [JSON.stringify({ ...plan, player: canary }), 'wrong_player'],
+  ] as const) {
+    const result = await check(
+      async () =>
+        success({
+          choices: [
+            {
+              index: 0,
+              finish_reason: 'stop',
+              message: {
+                role: 'assistant',
+                content,
+                refusal: null,
+                tool_calls: [],
+                reasoning_content: canary,
+              },
+            },
+          ],
+          usage: { total_tokens: 124 },
+        }),
+      {},
+      [guard, '--task=ask'],
+    );
+    expect(result).toMatchObject({
+      ok: reason === 'accepted',
+      attempts: ['ask'],
+      reservations: ['ask'],
+      rows: [
+        {
+          task: 'ask',
+          stage: 'validation',
+          reason,
+          verdict: reason === 'accepted' ? 'validated' : 'rejected',
+          shape: 'choices',
+          httpStatus: 200,
+          finishReason: 'stop',
+          hasFinalText: true,
+          refusalPresent: false,
+          toolCallPresent: false,
+          totalTokens: 124,
+        },
+      ],
+    });
+    expect(JSON.stringify(result.rows).includes('Who is the top scorer?')).toBe(false);
+  }
+});
+
+it('checks the independent Ask expectation before admission and isolates other selectors', async () => {
+  const parser = vi.spyOn(ask, 'interpret');
+  try {
+    for (const mismatch of [
+      { tool: 'score', innings: 1 },
+      { tool: 'leader', innings: 2 },
+      { tool: 'leader', innings: 1, player: canary },
+      canary,
+    ] as const) {
+      parser.mockReturnValueOnce(mismatch);
+      const r = await check(line, {}, [guard, '--task=ask']);
+      expect(r).toMatchObject({
+        ok: false,
+        opened: 0,
+        attempts: [],
+        reservations: [],
+        rows: [
+          {
+            stage: 'local',
+            reason: 'smoke_expectation_mismatch',
+            verdict: 'unavailable',
+            httpStatus: null,
+          },
+        ],
+      });
+    }
+    parser.mockClear();
+    expect((await check(line, {}, single)).ok).toBe(true);
+    expect(
+      (
+        await check(
+          async (_, init) => recap(JSON.parse(String(init!.body)).messages[0].content),
+          {},
+          [guard, '--task=summary'],
+        )
+      ).ok,
+    ).toBe(true);
+    expect(parser).not.toHaveBeenCalled();
+  } finally {
+    parser.mockRestore();
+  }
+});
+
+it('keeps an Ask refusal at output and invalid envelope JSON at transport decoding', async () => {
+  const args = [guard, '--task=ask'];
+  const refused = await check(
+    async () => success({ choices: [{ message: { content: null, refusal: canary } }] }),
+    {},
+    args,
+  );
+  expect(refused).toMatchObject({
+    ok: false,
+    attempts: ['ask'],
+    rows: [{ stage: 'output', reason: 'refusal', refusalPresent: true }],
+  });
+  const envelope = await check(async () => new Response(canary), {}, args);
+  expect(envelope).toMatchObject({
+    ok: false,
+    attempts: ['ask'],
+    rows: [{ stage: 'envelope', reason: 'invalid_json' }],
+  });
 });
 
 it('uses only final Gemma text and reports bounded completion metadata', async () => {

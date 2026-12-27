@@ -9,9 +9,26 @@ import {
   type Task,
 } from '../server/generation.ts';
 import { lineTask } from '../server/commentary.ts';
-import { askTask } from '../server/ask.ts';
+import { askTask, battingOrder, interpret } from '../server/ask.ts';
 import { summaryTask } from '../server/recaps.ts';
 import { deliver, newMatch } from '../shared/scoring.ts';
+import type { Match } from '../shared/cricket.ts';
+
+function askFixture(match: Match) {
+  const question = 'Who is the top scorer?';
+  const current = match.innings.length;
+  const order = battingOrder(match);
+  const parsed = interpret(question, current, order);
+  // Independent oracle. Refuse to spend on a fixture that no longer tests this intent.
+  if (
+    typeof parsed === 'string' ||
+    parsed.tool !== 'leader' ||
+    parsed.innings !== 1 ||
+    parsed.player !== undefined
+  )
+    return;
+  return askTask(question, current, parsed, order);
+}
 
 function openLocal() {
   const pool = new Pool({ connectionString: localConfig().url, connectionTimeoutMillis: 4000 });
@@ -46,7 +63,6 @@ export async function runSmoke(
     }
     const specs = {
       commentary: lineTask(balls[0]!),
-      ask: askTask('Who is the top scorer?', 1, { tool: 'leader', innings: 1 }, ['IND', 'AUS']),
       summary: summaryTask({
         matchId: 'demo',
         round: 1,
@@ -62,16 +78,21 @@ export async function runSmoke(
       const trace: Diagnostic = { httpStatus: null };
       let verdict: 'unavailable' | 'rejected' | 'validated' = 'unavailable';
       try {
-        session ??= open();
-        const response = await session.ai.call(task, specs[task].prompt, trace);
-        if (response.text) {
-          if (task === 'commentary') {
-            const result = specs.commentary.check(response.text);
-            trace.reason = result.ok ? 'accepted' : result.reason;
-          } else {
-            trace.reason = specs[task].validate(response.text) ? 'accepted' : 'content_rejected';
+        const spec = task === 'ask' ? askFixture(match) : specs[task];
+        if (!spec) {
+          trace.reason = 'smoke_expectation_mismatch';
+        } else {
+          session ??= open();
+          const response = await session.ai.call(task, spec.prompt, trace);
+          if (response.text) {
+            if ('check' in spec) {
+              const result = spec.check(response.text);
+              trace.reason = result.ok ? 'accepted' : result.reason;
+            } else {
+              trace.reason = spec.validate(response.text) ? 'accepted' : 'content_rejected';
+            }
+            verdict = trace.reason === 'accepted' ? 'validated' : 'rejected';
           }
-          verdict = trace.reason === 'accepted' ? 'validated' : 'rejected';
         }
       } catch {
         trace.reason = session ? 'internal' : 'settings';

@@ -61,7 +61,7 @@ it('requires matching intent, side, name and scope, including for paraphrases', 
     { tool: 'sql', innings: 1 },
     { tool: 'player', player: 'Shubman Gill', innings: 1, score: 200 },
   ])
-    expect(task.validate(JSON.stringify(p))).toBeUndefined();
+    expect(task.check(JSON.stringify(p)).ok).toBe(false);
 });
 it('pins legal totals, includes all seven deliveries, handles partial overs and keeps the public shape', async () => {
   const { ask, post, db, close } = await setup();
@@ -193,6 +193,64 @@ it('checks the stored batting order, model direction and cached operation', asyn
     await close();
   }
 });
+it('keeps detailed plan failures private, declines ambiguity locally and computes verified stats from the pin', async () => {
+  const sensitive = 'private-synthetic-value';
+  let text = '';
+  const { db, ask, post, ai, close } = await setup(async () => ({ status: 200, text }));
+  try {
+    await play(db.pool, 4);
+    expect((await ask('Australia wickets?')).answer).toContain('taken or lost');
+    expect((await ask('Fastest ball?')).answer).toContain('does not measure');
+    expect(ai!.counts.ask).toBe(0);
+    const order = ['IND', 'AUS'] as const;
+    const leader = 'Who is the top scorer?';
+    const valid = JSON.stringify({ tool: 'leader', innings: 1 });
+    for (const [question, candidate, reason] of [
+      [leader, valid + sensitive, 'invalid_plan_json'],
+      [
+        leader,
+        JSON.stringify({ tool: 'leader', innings: 1, unexpected: sensitive }),
+        'invalid_structure',
+      ],
+      [leader, JSON.stringify({ tool: sensitive, innings: 1 }), 'unknown_operation'],
+      [leader, JSON.stringify({ tool: 'score', innings: 1 }), 'wrong_operation'],
+      [leader, JSON.stringify({ tool: 'leader', innings: 2 }), 'wrong_innings'],
+      [
+        'Gill runs',
+        JSON.stringify({ tool: 'player', innings: 1, player: sensitive }),
+        'wrong_player',
+      ],
+      [
+        'Australia wickets taken',
+        JSON.stringify({ tool: 'wicketsLost', innings: 1 }),
+        'wrong_operation',
+      ],
+    ] as const) {
+      text = candidate;
+      const expected = interpret(question, 1, [...order]);
+      if (typeof expected === 'string') throw Error('Unexpected fixture scope');
+      expect(askTask(question, 1, expected, [...order]).check(candidate)).toEqual({
+        ok: false,
+        reason,
+      });
+      expect(await ask(question)).toEqual({
+        answer: 'I could not verify that interpretation. Please rephrase.',
+      });
+    }
+    text = valid;
+    const result = await ask(leader);
+    expect(result).toMatchObject({
+      source: 'Fixture',
+      evidence: { book: { through: 1, round: 1, innings: 1 } },
+    });
+    expect(result.answer).toContain('4 runs from 1');
+    expect((await post(leader, '/api/matches/demo/ask')).json()).toEqual({ answer: result.answer });
+    expect(ai!.counts.ask).toBe(8);
+  } finally {
+    await close();
+  }
+});
+
 it('rejects a wickets answer across rollover', async () => {
   const { db, post, close } = await setup(async () => {
     await play(db.pool, ...allOut, 1, 1);

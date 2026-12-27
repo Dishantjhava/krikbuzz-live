@@ -20,14 +20,15 @@ const tools = [
   'lastFour',
   'target',
 ] as const;
-const plan = z.strictObject({
-  tool: z.enum(tools),
+const planFields = z.strictObject({
+  tool: z.string(),
   innings: z.number().int().min(1).max(2),
   player: z.string().optional(),
 });
+const plan = planFields.extend({ tool: z.enum(tools) });
 type Plan = z.infer<typeof plan>;
 const other = (team: Team) => (team === 'IND' ? 'AUS' : 'IND');
-function battingOrder(m: Match) {
+export function battingOrder(m: Match) {
   const first = m.innings[0]!.team;
   return [first, m.innings[1]?.team ?? other(first)];
 }
@@ -151,18 +152,26 @@ export function askTask(question: string, current: number, expected: Plan, order
       current +
       '. Question ' +
       JSON.stringify(question),
-    validate(raw: string) {
+    check(raw: string) {
+      let value: unknown;
       try {
-        const p = plan.parse(JSON.parse(raw));
-        if (
-          p.tool === expected.tool &&
-          p.innings === expected.innings &&
-          p.player === expected.player
-        )
-          return p;
+        value = JSON.parse(raw);
       } catch {
-        /* untrusted text */
+        return { ok: false, reason: 'invalid_plan_json' } as const;
       }
+      const parsed = plan.safeParse(value);
+      if (!parsed.success) {
+        // An unknown label is distinguishable only when every field has the right shape.
+        return {
+          ok: false,
+          reason: planFields.safeParse(value).success ? 'unknown_operation' : 'invalid_structure',
+        } as const;
+      }
+      const p = parsed.data;
+      if (p.tool !== expected.tool) return { ok: false, reason: 'wrong_operation' } as const;
+      if (p.innings !== expected.innings) return { ok: false, reason: 'wrong_innings' } as const;
+      if (p.player !== expected.player) return { ok: false, reason: 'wrong_player' } as const;
+      return { ok: true, plan: p } as const;
     },
   };
 }
@@ -309,10 +318,10 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
             return reply
               .code(replyAI.status === 429 ? 429 : 503)
               .send({ error: 'Match assistant unavailable. Try again shortly.' });
-          const checked = task.validate(replyAI.text);
-          if (!checked)
+          const checked = task.check(replyAI.text);
+          if (!checked.ok)
             return send({ answer: 'I could not verify that interpretation. Please rephrase.' });
-          verified = checked;
+          verified = checked.plan;
         }
         const result = answerAt(await bookAt(pool, m, verified.innings), verified);
         if (
