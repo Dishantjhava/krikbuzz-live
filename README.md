@@ -91,7 +91,7 @@ Connect directly to Fastify on port 3100 in development or through the Vite prox
 
 The example asks for the last five balls, or all available balls for a new demo. Each frame contains the original stored `ball` plus `matchId`. For `since=100` and a head of 105, expect 101–105 in ascending order, then live ball 106. Use `since=0` for the entire match including earlier rounds. The server pages through history without truncating it. Avoid logging a long history to a browser console.
 
-A cursor is the last contiguous sequence the spectator has **applied**. Keep one per match. Reconnect with that value, ignore identities already applied and never advance past a hole. The server repairs gaps from PostgreSQL automatically, including a missing final notification via a shared two-second match check. Recovery can take longer with a backlog or an outage. Network delivery can repeat across reconnects.
+A cursor is the last contiguous sequence the spectator has **applied**. Keep one per match. Reconnect with that value, ignore identities already applied and never advance past a hole. The server repairs gaps from PostgreSQL automatically, including a missing final notification via a shared 500 ms check per active match per gateway. Recovery can take longer with a backlog or an outage. Network delivery can repeat across reconnects.
 
 Malformed parameters return HTTP 400, rejected origins 403, unknown matches 404 and future cursors 409. Unavailable subscriptions can return 503. A normal HTTP GET to `/ws` returns 426. A spectator sending application data is closed with 1008, oversized messages with 1009. Slow or unresponsive sockets may be terminated without a close frame.
 

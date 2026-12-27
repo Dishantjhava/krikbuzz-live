@@ -70,6 +70,16 @@ export function assess(
     checks,
     issues,
     marginMs: round(margin),
+    // Fan order is stable. Store timings only, never frames or account data.
+    events: history.map((b, i) => ({
+      seq: b.seq,
+      generatedMs: Date.parse(b.at),
+      callbacksMs: fans.map((f) => {
+        const receipt = f.receipts[i];
+        return receipt?.event.seq === b.seq ? round(receipt.at) : null;
+      }),
+    })),
+    generationGapsMs: distribution(gaps),
     rawMs: distribution(raw),
     latencyMs: distribution(times),
     worst: { ...worst, ms: round(worst.ms) },

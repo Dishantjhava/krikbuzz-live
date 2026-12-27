@@ -179,3 +179,7 @@ No evidence identifies a specific cause, 429 or credential failure. Timeouts do 
 ## Day 4 · Wicket direction
 
 Codex reproduced the wrong Australia answer in an isolated all-out match and added distinct bowling and batting operations, dismissal links and fixture checks for model disagreement and rollover. No live inference.
+
+## Day 4 · Missed final score notification
+
+Codex reproduced a 1,501.40 ms missed final notification, changed shared reconciliation to 500 ms, tested timer phases and recorded new isolated two-process trials. The slowest measured recovery was 468.50 ms. All 10,000 healthy score callbacks matched. The mixed workload used injected generation and moderation fixtures only. See PERFORMANCE.md for raw evidence and pool measurements.

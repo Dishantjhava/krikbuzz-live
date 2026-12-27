@@ -11,6 +11,7 @@ import {
   db,
   generate,
   isReplayRead,
+  isBallRead,
   listen,
   lockBalls,
   path,
@@ -189,6 +190,69 @@ it('fills a jump once for multiple fans and ignores late and duplicate publicati
   for (const n of [1, 4, 2, 3, 4, 5]) await hint(balls[n - 1]!);
   await vi.waitFor(() => fans.forEach((fan) => expect(fan.frames).toEqual(balls)));
   expect(reads.mock.calls.filter(isReplayRead)).toHaveLength(1);
+});
+
+function isHeadCheck([sql]: readonly unknown[]) {
+  return (
+    typeof sql === 'object' &&
+    sql !== null &&
+    'text' in sql &&
+    String(sql.text).includes('/* reconcile */')
+  );
+}
+
+it.each([1, 250, 450])(
+  'repairs a final hint missed %i ms into a shared interval',
+  async (phase) => {
+    const { url } = await listen(undefined, 500);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const fans = await Promise.all([connect(url), connect(url), connect(url)]);
+      const reads = vi.spyOn(db.pool, 'query');
+      const checks = () => reads.mock.calls.filter(isHeadCheck).length;
+      await vi.advanceTimersByTimeAsync(phase);
+      const ball = await generate();
+      await vi.advanceTimersByTimeAsync(499 - phase);
+      expect(checks()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.waitFor(() => fans.forEach((f) => expect(f.frames).toEqual([ball])));
+      expect(checks()).toBe(1);
+      await hint(ball);
+      await vi.advanceTimersByTimeAsync(100);
+      fans.forEach((f) => expect(f.frames).toEqual([ball]));
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('keeps one reconciliation behind a busy broadcast and retires the idle timer', async () => {
+  const { url } = await listen(undefined, 500);
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const fan = await connect(url);
+    const first = await generate();
+    const second = await generate();
+    const reads = vi.spyOn(db.pool, 'query');
+    const checks = () => reads.mock.calls.filter(isHeadCheck).length;
+    const unlock = await lockBalls();
+    try {
+      await hint(first);
+      await vi.waitFor(() => expect(reads.mock.calls.some(isBallRead)).toBe(true));
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(checks()).toBe(0);
+    } finally {
+      await unlock();
+    }
+    await vi.waitFor(() => expect(fan.frames).toEqual([first, second]));
+    expect(checks()).toBe(1);
+    fan.socket.close();
+    await vi.waitFor(async () => expect(await subscribers()).toBe(0));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(checks()).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('reconciles a missing final publication for the room without another Redis message', async () => {

@@ -24,6 +24,7 @@ export class LiveMatch {
   private readonly history: MatchHistory;
   private readonly board: BoardFeed;
   private reconcileTimer?: NodeJS.Timeout;
+  private checking = false;
   pending = 0;
   private subscriber?: ReturnType<typeof createSubscriber>;
   private closed = false;
@@ -39,7 +40,7 @@ export class LiveMatch {
     private readonly log: FastifyBaseLogger,
     channel: string,
     budget: ReplayBudget,
-    private readonly reconcileMs = 2000,
+    private readonly reconcileMs = 500,
   ) {
     this.history = new MatchHistory(pool, id, budget);
     this.board = new BoardFeed(pool, id, () =>
@@ -99,7 +100,7 @@ export class LiveMatch {
     });
     // A lost final notification has no successor to expose the gap.
     this.reconcileTimer = setInterval(() => {
-      if (this.fans.size && !this.queued) this.enqueue('reconcile');
+      if (this.fans.size) this.enqueue('reconcile');
     }, this.reconcileMs);
     return true;
   }
@@ -108,19 +109,23 @@ export class LiveMatch {
   async boundary(cursor = 0): Promise<number> {
     if (!this.available) throw Error('Subscriber unavailable');
     const shared = Boolean(this.headRead);
-    this.headRead ??= this.readHead().finally(() => {
-      this.headRead = undefined;
-    });
-    const head = await this.headRead;
+    const head = await this.sharedHead();
     if (!this.available) throw Error('Subscriber unavailable');
     // Another handshake's SQL snapshot may predate this client's last ball.
     if (shared && cursor > Math.max(head, this.latest)) return this.boundary();
     return Math.max(head, this.latest);
   }
 
-  private async readHead() {
+  private sharedHead(reconcile = false) {
+    return (this.headRead ??= this.readHead(reconcile).finally(() => {
+      this.headRead = undefined;
+    }));
+  }
+
+  private async readHead(reconcile: boolean) {
     const result = await this.read<{ seq: string }>(
-      "SELECT snapshot->>'seq' AS seq FROM matches WHERE id=$1",
+      "SELECT snapshot->>'seq' AS seq FROM matches WHERE id=$1" +
+        (reconcile ? ' /* reconcile */' : ''),
       [this.id],
     );
     const seq = Number(result.rows[0]?.seq);
@@ -160,16 +165,19 @@ export class LiveMatch {
 
   private enqueue(item: number | 'reconcile') {
     if (this.closed || (typeof item === 'number' && item <= this.latest)) return;
+    // Reserve a FIFO position even during bursts, but never accumulate periodic checks.
+    if (item === 'reconcile' && this.checking) return;
     if (this.queued >= 256) {
       this.fail('Match queue full');
       return;
     }
+    if (item === 'reconcile') this.checking = true;
     this.queued++;
     this.work = this.work
       .then(async () => {
         if (this.closed) return;
         if (item === 'reconcile') {
-          const head = await this.readHead();
+          const head = await this.sharedHead(true);
           if (this.closed) return;
           // The common lost-final-ball case needs just one shared broadcast.
           if (head === this.latest + 1) await this.broadcast(head);
@@ -180,6 +188,7 @@ export class LiveMatch {
       })
       .catch(() => this.fail('Delivery verification failed'))
       .finally(() => {
+        if (item === 'reconcile') this.checking = false;
         this.queued--;
       });
   }
@@ -194,7 +203,7 @@ export class LiveMatch {
     if (this.closed || seq <= this.latest) return;
     // Ignore invented future notifications. A missing committed row or a
     // corrupt payload cannot safely be treated as a successful live update.
-    if (!ball && seq > (await this.readHead())) return;
+    if (!ball && seq > (await this.sharedHead())) return;
     if (!ball || ball.type !== 'ball' || ball.seq !== seq)
       throw Error('Invalid committed delivery');
     await this.notify(seq, ball);

@@ -287,3 +287,29 @@ All live receipts passed the one-second gate including the 5.19 ms clock margin.
 [Separate recovery report](benchmarks/ai/ai-faults-20261227013206998.json) · A fan switched from A to B after sequence 1 and received through 3 in 16.89 ms. With the sequence 4 hint suppressed, the last callback arrived 1,734.64 ms after the start of the forced tick, with no successor. This exceeds one second during the fault and reflects the two-second reconciliation interval. All eight expected receipts across two fans matched. The abandoned line was reclaimed, its old write rejected and its replacement readable on both gateways with one fixture call. Both reports verified isolated resource cleanup. Their source digests differ because the fault script was added separately during the mixed trial. Both record the pre-commit revision and the uncommitted harness.
 
 The offline generation suite also injects invalid envelopes, fabricated claims, a timeout at 30 ms, simultaneous quota competition and a provider 429. The short deadline is a test setting. Production uses four seconds. These are correctness trials and are excluded from the healthy latency distribution.
+
+## Day 4 · Score reconciliation correction
+
+The [repeat at the previous two-second interval](benchmarks/ai/ai-faults-20261227092647286.json) recovered the suppressed final ball in 1,501.40 ms. This failed the one-second target. The original harness pass flag checked correctness only. The earlier 1,734.64 ms observation remains intact.
+
+The [500 ms fault trial](benchmarks/ai/ai-faults-20261227093212775.json) used two independent gateway processes. Each test marked the relevant isolated outbox row published at insertion. No successor or delayed duplicate was sent until all four healthy fans had received the missing delivery. The timer below runs from immediately before the forced tick to the last healthy WebSocket callback. It includes the commit. Gateway A supplied a phase reference over IPC. The gateways have independent timers.
+
+| Sequence | Measured start after A's completed check | Last healthy callback |
+| -------- | ---------------------------------------: | --------------------: |
+| 4        |                                 42.76 ms |             468.50 ms |
+| 5        |                                259.07 ms |             255.91 ms |
+| 6        |                                456.15 ms |              54.63 ms |
+
+Each unrounded recovery passed the 1,000 ms gate. Median 255.91 ms, p95, p99 and max 468.50 ms across only three trials. All 24 expected receipts matched in order with no duplicates, including after delayed hints. A fifth client with a simulated full outgoing buffer closed. Separately, reconnect from gateway A to B with cursor 1 recovered through 3 in 10.06 ms. These measurements exclude a deliberate database outage and provide no production latency guarantee.
+
+The idle window recorded 12 shared head reads over 3,011.81 ms, about 3.98 per second across both gateways. Across the entire fault trial each gateway issued 13 reconciliation reads, two other head reads and six single-ball reads. Only B needed a replay page. Both pools peaked at two connections. The test probe counts score SQL in the gateway workers, excluding the driver and unrelated ranking queries.
+
+### Mixed traffic with the 500 ms check
+
+The [new local run](benchmarks/ai/ai-20261227093240170.json) took 517.49 seconds. Two independent processes each served 25 score viewers with one Redis subscription. All 200 normal-pace deliveries were acknowledged. Each of 10,000 receipts matched PostgreSQL in order, with zero missing or duplicate frames. Median 64.34 ms, p95 153.88 ms, p99 261.06 ms, maximum 371.17 ms at sequence 146. Raw maximum 369.60 ms. The 11.23 ms clock margin kept the worst aligned receipt under one second. All 199 generation gaps passed, with a maximum of 2,784 ms at sequence 102. The previous healthy maximum was 230.93 ms. Separate runs cannot isolate the effect of a single change.
+
+Each event includes the generation epoch and callback epochs in fan order, rounded to 0.01 ms. Subtract generation from callback, add the nearest calibration offset and use nearest rank for percentiles. The timing measures local callbacks before browser rendering. A separate recomputation matched both percentiles, the maximum and the largest generation gap.
+
+Gateway A and B made 1,019 and 1,018 reconciliation reads, one other head read each, 200 single-ball reads each and no replay page reads. Both pools reached ten busy connections. Checkout p99 was 25.89 and 16.99 ms, with peaks of 225.85 and 235.61 ms. Monitor contention before deployment. The SQL counters span worker startup through measurement, slightly wider than the normal-pace clock.
+
+Concurrent traffic included predictions, 1,240 board frames, 1,920 of 1,920 approved chat callbacks and offline providers for 40 correct Ask operations, 200 commentary lines and one recap. All 50 commentary streams matched the 200 stored lines. No provider billing or public deployment inference follows from these results. All three new reports verified cleanup.

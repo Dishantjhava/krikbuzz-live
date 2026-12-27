@@ -3,6 +3,7 @@ import { distribution } from './metrics.ts';
 
 // Test worker only. Include connection creation in checkout and pool time in query time.
 export function probe(pool: Pool) {
+  const scoreReads = { periodic: 0, otherHead: 0, singleBall: 0, replayPages: 0 };
   const waits: number[] = [],
     publicReads: number[] = [],
     privateReads: number[] = [];
@@ -26,6 +27,19 @@ export function probe(pool: Pool) {
   pool.query = ((...args: any[]) => {
     const t = performance.now();
     const result: any = Reflect.apply(query, pool, args);
+    const sql = args[0]?.text ?? '';
+    if (sql.includes('/* reconcile */')) {
+      scoreReads.periodic++;
+      if (process.env.LOAD_MODE === 'checkpoint')
+        return result.then((value: unknown) => {
+          process.send?.({ headCheck: performance.timeOrigin + performance.now() });
+          return value;
+        });
+    } else if (sql.includes("snapshot->>'seq' AS seq")) scoreReads.otherHead++;
+    else if (sql.includes('SELECT event FROM balls WHERE match_id=$1 AND seq=$2'))
+      scoreReads.singleBall++;
+    else if (sql.includes('SELECT event FROM balls WHERE match_id=$1 AND seq>$2'))
+      scoreReads.replayPages++;
     if (typeof args[0] === 'string' && args[0].includes('rank() OVER')) {
       const list = args[1]?.[3] ? privateReads : publicReads;
       return result.finally(() => list.push(performance.now() - t));
@@ -35,6 +49,7 @@ export function probe(pool: Pool) {
   return function summary() {
     return {
       checkoutMs: distribution(waits),
+      scoreReads,
       publicRankMs: distribution(publicReads),
       personalRankMs: distribution(privateReads),
     };

@@ -178,6 +178,8 @@ export async function rig(
     child.stderr?.resume();
     const state = {
       url: '',
+      headCheck: 0,
+      checks: 0,
       signal: '',
       connections: 0,
       busy: 0,
@@ -185,6 +187,11 @@ export async function rig(
       samples: undefined as ReturnType<ReturnType<typeof import('./probe.ts').probe>> | undefined,
     };
     child.on('message', (msg: any) => {
+      if (msg.headCheck) {
+        state.headCheck = msg.headCheck;
+        state.checks++;
+        return;
+      }
       if (msg.samples) {
         state.samples = msg.samples;
         return;

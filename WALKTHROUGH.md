@@ -136,7 +136,7 @@ Open the [sequence diagram](ARCHITECTURE.md#milestone-4--ordered-websocket-repla
 **4. What if Redis misses the last ball?**
 
 - **Beginner.** No later ball can reveal the gap. Each gateway checks the saved score for each active match.
-- **Senior.** Pub/Sub has no offline queue. The outbox retries publication but cannot prove subscriber receipt. On Redis recovery and on an idle two-second timer, the gateway compares the PostgreSQL head against its verified target. This also recovers commits during a worker restart. Timer scheduling and outages can extend recovery.
+- **Senior.** Pub/Sub has no offline queue. The outbox retries publication but cannot prove subscriber receipt. On Redis recovery and every 500 ms while watched, the gateway compares the PostgreSQL head against its verified target. Only one check can be queued or running per match, even during bursts. This costs about two scheduled queries per second per gateway for that match. Timer scheduling and outages can extend recovery.
 
 **5. How can a small send queue handle 5,000 deliveries?**
 

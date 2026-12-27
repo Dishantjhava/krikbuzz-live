@@ -45,6 +45,15 @@ const stopSettlement =
     : startSettlement(pool, (message) => app.log.warn(message));
 if (mode === 'checkpoint')
   process.on('message', async (msg) => {
+    if (msg === 'slowScore') {
+      const original = Fan.prototype.offer;
+      Fan.prototype.offer = function (seq, frame) {
+        Fan.prototype.offer = original;
+        Object.defineProperty(this.socket, 'bufferedAmount', { value: 65536, configurable: true });
+        original.call(this, seq, frame);
+      };
+      process.send?.({ signal: 'slowScoreReady' });
+    }
     if (msg === 'page') process.send?.({ signal: String(await settleNext(pool)) });
   });
 const stopSimulator =
