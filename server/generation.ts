@@ -7,7 +7,9 @@ export const models = {
   summary: '@cf/google/gemma-4-26b-a4b-it',
 };
 export type Task = keyof typeof models;
-export const version = 'scorebook-v1';
+export function promptVersion(task: Task) {
+  return task === 'commentary' ? 'commentary-v2' : 'scorebook-v1';
+}
 const output = { commentary: 48, ask: 120, summary: 220 };
 export type Reply = { status: number; text?: string; tokens?: number };
 // Optional, local to one CLI attempt. Only constant categories and validated numbers
@@ -37,6 +39,11 @@ export const stages = {
   non_text: 'output',
   conflicting_text: 'output',
   content_rejected: 'validation',
+  excessive_length: 'validation',
+  unexpected_format: 'validation',
+  outcome_mismatch: 'validation',
+  unsupported_claim: 'validation',
+  unsupported_phrase: 'validation',
   accepted: 'validation',
   internal: 'local',
 } as const;
@@ -107,7 +114,7 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
           body: JSON.stringify({
             messages: [{ role: 'user', content: prompt }],
             ...(task === 'commentary'
-              ? { max_tokens: output[task] }
+              ? { max_tokens: output[task], temperature: 0 }
               : { max_completion_tokens: output[task] }),
             stream: false,
           }),
@@ -162,7 +169,7 @@ export class Generation {
     private timeout = 4000,
   ) {}
   async call(task: Task, input: string, trace?: Diagnostic) {
-    const prompt = version + '\n' + input;
+    const prompt = promptVersion(task) + '\n' + input;
     const reserve = Buffer.byteLength(prompt) + 256 + output[task];
     if (
       reserve > 4096 ||

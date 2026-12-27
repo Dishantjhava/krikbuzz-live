@@ -13,8 +13,9 @@ export const fixture: Provider = {
       signal,
     });
     if (task === 'commentary') {
-      const options = JSON.parse(prompt.split('followed by one of ')[1]!.split(' and a final')[0]!);
-      return { status: 200, text: options[0] + '.' };
+      const example = /^Example: (.+)$/m.exec(prompt);
+      if (!example) throw Error('Missing commentary fixture example');
+      return { status: 200, text: example[1]! };
     }
     if (task === 'ask')
       return {

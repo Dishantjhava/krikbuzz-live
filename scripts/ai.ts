@@ -68,9 +68,13 @@ export async function runSmoke(
         session ??= open();
         const response = await session.ai.call(task, specs[task].prompt, trace);
         if (response.text) {
-          const ok = !!specs[task].validate(response.text);
-          verdict = ok ? 'validated' : 'rejected';
-          trace.reason = ok ? 'accepted' : 'content_rejected';
+          if (task === 'commentary') {
+            const result = specs.commentary.check(response.text);
+            trace.reason = result.ok ? 'accepted' : result.reason;
+          } else {
+            trace.reason = specs[task].validate(response.text) ? 'accepted' : 'content_rejected';
+          }
+          verdict = trace.reason === 'accepted' ? 'validated' : 'rejected';
         }
       } catch {
         trace.reason = session ? 'internal' : 'settings';

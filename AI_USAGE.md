@@ -159,3 +159,9 @@ Separate follow-ups remain open for Australia's wickets taken versus wickets los
 ## Day 4 · Cloudflare text compatibility
 
 Dishant provided a second Granite diagnostic with HTTP 200, a choices-shaped result, missing text and 1,583 ms elapsed. He also confirmed provider usage. This identifies a limitation in the old commentary reader. It cannot establish whether that particular response contained usable commentary. Codex reproduced the failure with a synthetic valid choice before adding the shared text reader. Tests cover both formats, conflict and refusal handling, bounded output, redacted errors, single attempts and the original factual checks. No real inference was run by Codex. Live acceptance remains unverified.
+
+## Day 4 · Commentary validation
+
+After the compatibility change, Dishant reported two genuine Granite commentary checks. Both returned HTTP 200 with `choices` at validation. The first was `validated / accepted` in 1,156 ms (exit 0). The second was `rejected / content_rejected` in 970 ms (exit 1). The combined check stopped there. Ask and summary were untested. No rejected text was retained, so the cause of that individual rejection is unknown.
+
+Codex reviewed the prompt and Cloudflare schema, added commentary-only temperature zero, outcome-specific examples, whole-line validation and sanitized failure categories. Local fixtures exercise all ten outcomes, invented facts, fallback and delayed generation. No live Cloudflare call was made by Codex. Acceptance of the revised prompt still needs independent verification.

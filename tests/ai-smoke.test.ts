@@ -283,12 +283,12 @@ it('distinguishes invalid JSON, wrong shape, missing and empty text, limits and 
   for (const [reason, make] of [
     ['invalid_json', () => new Response(canary)],
     ['missing_text', () => success({ choices: [{ message: {} }] })],
-    ['content_rejected', () => choices('Caught! ' + canary)],
+    ['unsupported_claim', () => choices('Caught! ' + canary)],
     ['missing_text', () => success({})],
     ['empty_text', () => success({ response: '  ' })],
     ['text_limit', () => success({ response: 'x'.repeat(1801) })],
     ['body_limit', () => success({ response: 'x'.repeat(66000) })],
-    ['content_rejected', () => success({ response: 'Caught! ' + canary })],
+    ['unsupported_claim', () => success({ response: 'Caught! ' + canary })],
   ] as const) {
     const r = await check(async () => make());
     expect(r).toMatchObject({
@@ -299,12 +299,31 @@ it('distinguishes invalid JSON, wrong shape, missing and empty text, limits and 
         {
           reason,
           httpStatus: 200,
-          verdict: reason === 'content_rejected' ? 'rejected' : 'unavailable',
+          verdict: reason === 'unsupported_claim' ? 'rejected' : 'unavailable',
         },
       ],
     });
   }
 });
+it('reports only bounded commentary reasons and stops the combined run on rejection', async () => {
+  for (const [text, reason] of [
+    ['Six!', 'outcome_mismatch'],
+    ['Four!\n' + canary, 'unexpected_format'],
+    ['Four at 150 km/h ' + canary, 'unsupported_claim'],
+    ['Lovely four ' + canary, 'unsupported_phrase'],
+    [canary.repeat(10), 'excessive_length'],
+  ] as const) {
+    const r = await check(async () => choices(text));
+    expect(r).toMatchObject({
+      ok: false,
+      attempts: ['commentary'],
+      reservations: ['commentary'],
+      rows: [{ shape: 'choices', stage: 'validation', verdict: 'rejected', reason }],
+    });
+    expect(JSON.stringify(r.rows)).not.toContain(text);
+  }
+});
+
 it('keeps an observed 429 and shared cooldown even when the diagnostic body stalls', async () => {
   const r = await check(
     async (_, init) =>

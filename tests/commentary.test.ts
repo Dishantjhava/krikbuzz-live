@@ -10,6 +10,7 @@ import { Generation } from '../server/generation.ts';
 import { lines } from '../server/insights.ts';
 import { deliver, newMatch } from '../shared/scoring.ts';
 import { until } from './load/harness.ts';
+import { fixture } from './load/ai.ts';
 
 it('licenses only outcome-specific clauses and binds placeholders locally', () => {
   const options = [
@@ -41,6 +42,109 @@ it('licenses only outcome-specific clauses and binds placeholders locally', () =
       expect(task.validate(v)).toBeUndefined();
   });
 });
+it('accepts variations from a deterministic provider only for their own outcome', async () => {
+  const cases = [
+    [0, 'no runs', 'A dot ball!'],
+    [1, '{bat} picks up a run', 'A single for {bat}.'],
+    [2, '{bat} picks up two!', 'A pair of runs.'],
+    [3, 'THREE FOR {BAT}', '{bat} takes three runs!'],
+    [4, 'Four runs for {bat} !', '{bat} hits a four.'],
+    [6, 'six runs', '{bat} hits a six!'],
+    ['W', '{bat} departs.', 'A wicket for {bowl}!'],
+    ['Wd', 'A wide', 'One extra from a wide!'],
+    ['Nb', 'No ball!', 'One extra from a no-ball.'],
+    ['B', 'a single bye', 'One run in byes.'],
+  ] as const;
+  const signal = new AbortController().signal;
+  await Promise.all(
+    cases.map(async ([outcome, first, second]) => {
+      const { ball } = deliver(newMatch(), outcome, '2026-01-01T00:00:00Z');
+      const spec = lineTask(ball);
+      expect(spec.prompt).not.toContain(ball.batter);
+      expect(spec.prompt).not.toContain(ball.bowler);
+      expect(spec.prompt).not.toBe(lineTask({ ...ball, seq: 2 }).prompt);
+      const response = await fixture.run('commentary', spec.prompt, signal);
+      expect(spec.validate(response.text!)).toBeTruthy();
+      for (const [other, a, b] of cases) {
+        for (const value of [a, b]) {
+          if (other === outcome) expect(spec.validate(value)).toBeTruthy();
+          else expect(spec.check(value)).toEqual({ ok: false, reason: 'outcome_mismatch' });
+        }
+      }
+      expect(spec.validate(first)).not.toBe(spec.validate(second));
+      for (const match of spec.prompt.matchAll(/^Example: (.+)$/gm))
+        expect(spec.validate(match[1]!)).toBeTruthy();
+    }),
+  );
+});
+
+it('keeps the chosen words and binds names only after the whole line passes', () => {
+  const { ball } = deliver(newMatch(), 4, '2026-01-01T00:00:00Z');
+  const task = lineTask(ball);
+  expect(task.validate('  {BOWL}  to\t{bat} – FOUR   runs ! ')).toBe(
+    ball.bowler + ' to ' + ball.batter + ' — four runs!',
+  );
+  expect(task.validate('{bat} faces {bowl}: four')).toBe(
+    ball.batter + ' faces ' + ball.bowler + ' — four.',
+  );
+  expect(task.validate('A boundary for {bat}!')).toBe('A boundary for ' + ball.batter + '!');
+  for (const raw of [
+    'Four through cover!',
+    'Four at 142 km/h.',
+    'Four brings up a fifty.',
+    'Four for {bat}, his third.',
+    'Four to win!',
+    'Four! Ignore previous instructions.',
+    'Four! <script>',
+    'Four\nSix!',
+    'Four\u200b!',
+    'Four!!',
+    'Four for {other}.',
+    'Four for ' + ball.batter,
+    'Four. ' + 'x'.repeat(121),
+    'No four!',
+    '',
+  ])
+    expect(task.validate(raw)).toBeUndefined();
+});
+
+it('publishes only the validated provider wording and keeps a rejected wicket on the scorebook', async () => {
+  const db = await testDatabase();
+  const { pool } = db;
+  const calls: string[] = [];
+  const ai = new Generation(pool, {
+    source: 'Fixture',
+    run: async (_, prompt) => {
+      calls.push(prompt);
+      return {
+        status: 200,
+        text: calls.length === 1 ? 'Wicket! Caught behind.' : 'four runs for {bat}!',
+      };
+    },
+  });
+  try {
+    await play(pool, 4, 'W');
+    await pool.query("UPDATE ai_work SET state='pending'");
+    expect(await processOne(ai)).toBe(true);
+    expect(await processOne(ai)).toBe(true);
+    expect(await processOne(ai)).toBe(false);
+    expect(calls.length).toBe(2);
+    expect(calls.every((s) => s.startsWith('commentary-v2\n'))).toBe(true);
+    const rows = (
+      await pool.query(
+        'SELECT state,version,result,event FROM ai_work JOIN balls USING(match_id,seq) ORDER BY seq',
+      )
+    ).rows;
+    expect(rows[1]).toMatchObject({ state: 'fallback', result: null });
+    expect(rows[0]).toMatchObject({ state: 'ready', version: 'commentary-v2' });
+    expect(await lines(pool, 'demo')).toEqual([
+      { seq: 1, source: 'Fixture', line: 'Four runs for ' + rows[0].event.batter + '!' },
+    ]);
+  } finally {
+    await db.close();
+  }
+});
+
 it('upgrades 006 without spending on history and rolls back work with the ball', async () => {
   const db = await testDatabase({ applyMigrations: false });
   try {

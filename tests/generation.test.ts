@@ -56,7 +56,7 @@ it('accepts one assistant choice on both models without a CLI trace, preserving 
         messages: [{ role: 'user', content: 'synthetic' }],
         stream: false,
         ...(task === 'commentary'
-          ? { max_tokens: 48 }
+          ? { max_tokens: 48, temperature: 0 }
           : { max_completion_tokens: task === 'ask' ? 120 : 220 }),
       });
       return Response.json({
