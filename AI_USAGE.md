@@ -165,3 +165,7 @@ Dishant provided a second Granite diagnostic with HTTP 200, a choices-shaped res
 After the compatibility change, Dishant reported two genuine Granite commentary checks. Both returned HTTP 200 with `choices` at validation. The first was `validated / accepted` in 1,156 ms (exit 0). The second was `rejected / content_rejected` in 970 ms (exit 1). The combined check stopped there. Ask and summary were untested. No rejected text was retained, so the cause of that individual rejection is unknown.
 
 Codex reviewed the prompt and Cloudflare schema, added commentary-only temperature zero, outcome-specific examples, whole-line validation and sanitized failure categories. Local fixtures exercise all ten outcomes, invented facts, fallback and delayed generation. No live Cloudflare call was made by Codex. Acceptance of the revised prompt still needs independent verification.
+
+## Day 4 · Independent generation checks
+
+Codex extended the guarded smoke runner to select commentary, Ask or summary independently. Tests use synthetic responses and a simulated reservation ledger to check task isolation, admission, rate limits, failure exits and combined ordering. The existing database-backed generation tests exercise shared limits separately. No real smoke was executed for this change. The two owner-reported checks above predate this revision and provide no live Ask or recap evidence.

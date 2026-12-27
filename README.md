@@ -289,7 +289,24 @@ npm.cmd start
 
 Open http://127.0.0.1:3188 using an available port and matching origin. Startup runs migrations. Chat posting can independently use the existing live moderation adapter when configured. Avoid live chat and all smoke commands while billing is uncertain. Stop the server with Ctrl+C.
 
-**Only after the account owner checks the plan, other Workers usage, remaining daily allowance and token permissions**, optionally use this separate manual sequence in that PowerShell session. The smoke uses up to three synthetic requests and shares database reservations with the app. The flag acknowledges your billing check. It cannot ensure the calls are free.
+### Optional live verification
+
+**Only after the account owner checks the plan, other Workers usage, remaining daily allowance and token permissions**, use the same PowerShell session and migrated database. These commands send synthetic inputs to the real provider. The flag acknowledges your billing check. It cannot ensure the calls are free. Smoke is independent of the background writer switch. Leave that switch off.
+
+```powershell
+$env:AI_GENERATION_ENABLED='false'
+$env:AI_GENERATION_UNITS='2'
+```
+
+Pick **one** command per manual check and inspect `$LASTEXITCODE` immediately. Each selection permits at most one provider attempt. Invalid flags fail before opening the database. Use only the existing approved limits if lower.
+
+- `npm.cmd run smoke:ai -- --confirmed-free --task=commentary` checks a four against the recorded outcome.
+- `npm.cmd run smoke:ai -- --confirmed-free --task=ask` checks the top scorer operation and innings.
+- `npm.cmd run smoke:ai -- --confirmed-free --task=summary` checks three fact IDs and style for a synthetic completed innings.
+
+Expect `validated` and `accepted` with exit 0. A rejection or unavailable result exits 1. A commentary rejection can report `outcome_mismatch`, `unsupported_claim`, `unsupported_phrase`, `unexpected_format` or `excessive_length`. These categories never include provider text. A blocked reservation makes no provider call. A failed attempt still consumes its reservation. Stop and inspect the reason before any further spending.
+
+The optional combined demo below tries commentary, Ask and summary in order, stopping at the first failure. It shares reservations with individual checks and the app. Running both spends additional allowance. The demo enables the server only after all three pass.
 
 ```powershell
 $env:AI_GENERATION_UNITS='2'

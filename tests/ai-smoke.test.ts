@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
 import type { Pool } from 'pg';
 import { runSmoke } from '../scripts/ai.ts';
-import { Generation, workersAI, type Task } from '../server/generation.ts';
+import { Generation, models, workersAI, type Task } from '../server/generation.ts';
 
 const guard = '--confirmed-free';
 const single = [guard, '--task=commentary'];
@@ -96,7 +96,12 @@ it('rejects missing, extra, duplicate and unknown flags before even opening the 
     [],
     single.slice(1),
     [guard, '--unknown'],
-    [guard, '--task=ask'],
+    [guard, '--task='],
+    [guard, '--task=unknown'],
+    [guard, '--task=ASK'],
+    [guard, '--task=summary', '--task=ask'],
+    [guard, '--task=ask', '--task=ask'],
+    ['--task=summary', guard],
     [guard, guard],
     [...single, guard],
   ]) {
@@ -104,16 +109,77 @@ it('rejects missing, extra, duplicate and unknown flags before even opening the 
     expect(r).toMatchObject({ ok: false, opened: 0, attempts: [], reservations: [], rows: [] });
   }
 });
+it.each(['commentary', 'ask', 'summary'] as const)(
+  'admits only the selected %s smoke',
+  async (task) => {
+    const args = [guard, '--task=' + task];
+    const result = await check(
+      async (url, init) => {
+        if (!String(url).endsWith('/ai/run/' + models[task])) throw Error(canary);
+        const prompt = JSON.parse(String(init!.body)).messages[0].content;
+        if (task === 'commentary') return choices('Four runs!');
+        if (task === 'ask') return choices(JSON.stringify({ tool: 'leader', innings: 1 }));
+        return recap(prompt);
+      },
+      {},
+      args,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      opened: 1,
+      reservations: [task],
+      attempts: [task],
+      rows: [
+        {
+          task,
+          model: models[task],
+          verdict: 'validated',
+          stage: 'validation',
+          reason: 'accepted',
+        },
+      ],
+    });
+    const rejected = await check(async () => choices(canary), {}, args);
+    expect(rejected).toMatchObject({
+      ok: false,
+      reservations: [task],
+      attempts: [task],
+      rows: [{ task, verdict: 'rejected', stage: 'validation' }],
+    });
+    for (const blocked of ['budget', 'cooldown'] as const) {
+      const denied = await check(line, { blocked }, args);
+      expect(denied).toMatchObject({
+        ok: false,
+        reservations: [],
+        attempts: [],
+        rows: [{ task, verdict: 'unavailable', reason: blocked }],
+      });
+    }
+    const limited = await check(async () => new Response(null, { status: 429 }), {}, args);
+    expect(limited).toMatchObject({
+      ok: false,
+      cooldown: true,
+      reservations: [task],
+      attempts: [task],
+      rows: [{ task, verdict: 'unavailable', httpStatus: 429 }],
+    });
+  },
+);
+
+function recap(prompt: string) {
+  const facts = JSON.parse(prompt.split('Facts ')[1]!);
+  return choices(
+    JSON.stringify({ ids: facts.slice(0, 3).map((f: { id: string }) => f.id), style: 'short' }),
+  );
+}
+
 it('keeps ordered default tasks, both documented model outputs and optional metadata', async () => {
   let n = 0;
   const result = await check(async (_, init) => {
     const input = JSON.parse(String(init!.body));
     if (++n === 1) return success({ response: 'Four!', usage: { total_tokens: 9 } });
     if (n === 2) return choices(JSON.stringify({ tool: 'leader', innings: 1 }));
-    const facts = JSON.parse(input.messages[0].content.split('Facts ')[1]);
-    return choices(
-      JSON.stringify({ ids: facts.slice(0, 3).map((f: { id: string }) => f.id), style: 'short' }),
-    );
+    return recap(input.messages[0].content);
   });
   expect(result.ok).toBe(true);
   expect(result.attempts).toEqual(['commentary', 'ask', 'summary']);

@@ -31,13 +31,10 @@ export async function runSmoke(
   open = openLocal,
   write: (s: string) => void = console.log,
 ) {
-  if (
-    args[0] !== '--confirmed-free' ||
-    args.length > 2 ||
-    (args.length === 2 && args[1] !== '--task=commentary')
-  )
-    return false;
-  const tasks: Task[] = args.length === 2 ? ['commentary'] : ['commentary', 'ask', 'summary'];
+  if (args[0] !== '--confirmed-free' || args.length > 2) return false;
+  const all: Task[] = ['commentary', 'ask', 'summary'];
+  const tasks = args.length === 1 ? all : all.filter((task) => args[1] === '--task=' + task);
+  if (!tasks.length) return false;
   let session: ReturnType<typeof openLocal> | undefined;
   try {
     const balls = [];
