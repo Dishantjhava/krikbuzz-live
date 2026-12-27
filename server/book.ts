@@ -24,6 +24,7 @@ export async function bookAt(pool: Pool, m: Match, innings: number): Promise<Boo
     throw Error('Score mismatch');
   return {
     matchId: m.id,
+    team: snapshot.team,
     round: m.round,
     innings,
     through: m.seq,

@@ -7,7 +7,7 @@ import {
   ArrowUp,
 } from 'lucide-react';
 import { batting, oversOf, type Answer, type Evidence } from '../shared/book.ts';
-import type { Snapshot, Ball } from '../shared/cricket.ts';
+import { teams, type Snapshot, type Ball } from '../shared/cricket.ts';
 import { Dot } from './Hero.tsx';
 import { outcomeText } from './Feed.tsx';
 import { useLines } from './lines.ts';
@@ -53,7 +53,8 @@ function Replay({ data, close }: { data: Evidence; close: () => void }) {
         <div className="story-row">
           <div>
             <b>
-              {book.innings === 1 ? 'India' : 'Australia'} {latest.score}/{latest.wickets}
+              {book.team ? teams[book.team].name : book.innings === 1 ? 'India' : 'Australia'}{' '}
+              {latest.score}/{latest.wickets}
             </b>
             <Scope book={book} />
           </div>
@@ -135,6 +136,18 @@ function Replay({ data, close }: { data: Evidence; close: () => void }) {
           {ball.batter} · {line?.line ?? outcomeText(ball)}
         </div>
         <small>Choose a delivery to read its commentary.</small>
+        {focus.dismissals && (
+          <div className="suggestions" aria-label="Dismissals">
+            {!focus.dismissals.length && <span>No wickets in this innings.</span>}
+            {balls
+              .filter((b) => focus.dismissals?.includes(b.seq))
+              .map((b) => (
+                <button key={b.seq} onClick={() => jump(b.over, b)}>
+                  Wicket #{b.seq} · {b.batter}
+                </button>
+              ))}
+          </div>
+        )}
         {range.length > 1 && (
           <div className="suggestions">
             {range.map((g) => (

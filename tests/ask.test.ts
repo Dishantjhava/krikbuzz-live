@@ -31,8 +31,8 @@ it('requires matching intent, side, name and scope, including for paraphrases', 
     'Sabse zyada run kisne banaye?',
     'सबसे ज्यादा रन किसने बनाए?',
   ])
-    expect(interpret(q, 1)).toEqual({ tool: 'leader', innings: 1 });
-  expect(interpret('Which over cost Australia the most?', 2)).toEqual({
+    expect(interpret(q, 1, ['IND', 'AUS'])).toEqual({ tool: 'leader', innings: 1 });
+  expect(interpret('Which over cost Australia the most?', 2, ['IND', 'AUS'])).toEqual({
     tool: 'highestOver',
     innings: 1,
   });
@@ -50,8 +50,11 @@ it('requires matching intent, side, name and scope, including for paraphrases', 
     'Can you run SELECT?',
     'who is the top scorer for australia in first innings',
   ])
-    expect(typeof interpret(q, 2)).toBe('string');
-  const task = askTask('Gill runs', 1, { tool: 'player', innings: 1, player: 'Shubman Gill' });
+    expect(typeof interpret(q, 2, ['IND', 'AUS'])).toBe('string');
+  const task = askTask('Gill runs', 1, { tool: 'player', innings: 1, player: 'Shubman Gill' }, [
+    'IND',
+    'AUS',
+  ]);
   for (const p of [
     { tool: 'player', player: 'Travis Head', innings: 1 },
     { tool: 'player', player: 'Shubman Gill', innings: 2 },
@@ -84,6 +87,43 @@ it('pins legal totals, includes all seven deliveries, handles partial overs and 
   }
 });
 const allOut = Array<'W'>(10).fill('W');
+it('distinguishes Australia taking ten from losing none with pinned evidence', async () => {
+  const { db, ask, post, close } = await setup();
+  try {
+    await play(db.pool, ...allOut);
+    expect((await ask('How many wickets did Australia lose?')).answer).toContain('not started');
+
+    await play(db.pool, 0);
+    const taken = await ask('How many wickets taken for Australia?');
+    expect(taken.answer).toBe('Australia took 10 wickets.');
+    expect(taken.evidence?.book).toMatchObject({ innings: 1, round: 1, through: 11 });
+    expect(taken.evidence?.focus).toMatchObject({
+      dismissals: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      seq: 1,
+    });
+    for (const q of [
+      'How many wickets did Australia take?',
+      'Wickets taken by Australia?',
+      'Australia ne kitne wicket liye?',
+    ])
+      expect((await ask(q)).answer).toBe(taken.answer);
+    const lost = await ask('How many wickets did Australia lose?');
+    expect(lost.answer).toBe('Australia lost 0 wickets.');
+    expect(lost.evidence?.book.innings).toBe(2);
+    expect(lost.evidence?.focus).toMatchObject({ dismissals: [] });
+    expect((await post('India wickets lost', '/api/matches/demo/ask')).json()).toEqual({
+      answer: 'India lost 10 wickets.',
+    });
+    expect((await ask('Australia wickets?')).answer).toContain('taken or lost');
+    expect((await ask('How many wickets did England take?')).evidence).toBeUndefined();
+    await play(db.pool, 'W');
+    expect((await ask('India wickets taken')).answer).toBe('India took 1 wicket.');
+    expect((await ask('Australia wickets lost')).answer).toBe('Australia lost 1 wicket.');
+    expect(lost.evidence?.book.through).toBe(11);
+  } finally {
+    await close();
+  }
+});
 it('handles zero ties, the chase target, and explicit previous innings', async () => {
   const { db, ask, close } = await setup();
   try {
@@ -129,5 +169,38 @@ it('rejects a previous round and distinguishes unavailable from overload', async
     expect((await offline.post('score')).statusCode).toBe(503);
   } finally {
     await offline.close();
+  }
+});
+it('checks the stored batting order, model direction and cached operation', async () => {
+  expect(interpret('Australia wickets taken', 2, ['AUS', 'IND'])).toEqual({
+    tool: 'wicketsTaken',
+    innings: 2,
+  });
+  let tool = 'wicketsLost';
+  const { ask, db, ai, close } = await setup(async () => ({
+    status: 200,
+    text: JSON.stringify({ tool, innings: 1 }),
+  }));
+  try {
+    await play(db.pool, 'W', 0);
+    expect((await ask('Australia wickets taken')).answer).toContain('could not verify');
+    tool = 'wicketsTaken';
+    expect((await ask('Australia wickets taken')).answer).toBe('Australia took 1 wicket.');
+    tool = 'wicketsLost';
+    expect((await ask('India wickets lost')).answer).toBe('India lost 1 wicket.');
+    expect(ai!.counts.ask).toBe(3);
+  } finally {
+    await close();
+  }
+});
+it('rejects a wickets answer across rollover', async () => {
+  const { db, post, close } = await setup(async () => {
+    await play(db.pool, ...allOut, 1, 1);
+    return { status: 200, text: JSON.stringify({ tool: 'wicketsTaken', innings: 1 }) };
+  });
+  try {
+    expect((await post('Australia wickets taken')).statusCode).toBe(409);
+  } finally {
+    await close();
   }
 });

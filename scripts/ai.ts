@@ -46,7 +46,7 @@ export async function runSmoke(
     }
     const specs = {
       commentary: lineTask(balls[0]!),
-      ask: askTask('Who is the top scorer?', 1, { tool: 'leader', innings: 1 }),
+      ask: askTask('Who is the top scorer?', 1, { tool: 'leader', innings: 1 }, ['IND', 'AUS']),
       summary: summaryTask({
         matchId: 'demo',
         round: 1,

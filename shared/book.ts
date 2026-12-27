@@ -1,5 +1,6 @@
-import type { Ball } from './cricket.ts';
+import type { Ball, Team } from './cricket.ts';
 export type Book = {
+  team?: Team;
   matchId: string;
   round: number;
   innings: number;
@@ -8,7 +9,13 @@ export type Book = {
   target?: number;
   ended: boolean;
 };
-export type Focus = { over: number; range?: number[]; player?: string; seq?: number };
+export type Focus = {
+  over: number;
+  range?: number[];
+  player?: string;
+  seq?: number;
+  dismissals?: number[];
+};
 export type Evidence = { book: Book; focus: Focus };
 export type Answer = { answer: string; source?: string; evidence?: Evidence };
 export const sum = (balls: Ball[]) => balls.reduce((n, b) => n + b.runs, 0);

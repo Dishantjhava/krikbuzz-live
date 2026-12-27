@@ -381,3 +381,7 @@ At 100,000 readers even a hypothetical 12 KiB insight snapshot every 2.5 seconds
 ### Gemma completions
 
 The [Gemma input schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-input.json) defaults thinking on. Ask and recap explicitly disable it and retain `max_completion_tokens` of 120 and 220. Both use non-streaming messages. The four-second provider deadline covers fetch and body consumption after database admission. CLI elapsed time includes local setup. A captured HTTP error survives a stalled body. The [output schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-output.json) allows nullable content. Only a complete assistant answer can enter domain validation. Smoke can report bounded finish categories, final text presence, refusal and tool flags and a numeric total. Missing optional metadata is allowed. No reasoning or provider body is logged. Live latency and acceptance remain unverified for this change.
+
+### Team wicket questions
+
+Resolve `wicketsTaken` against the opponent's batting innings and `wicketsLost` against the team's own innings using the pinned match order. The model must agree with both operation and innings. Count stored W events and reconcile against the recorded total. This measures team dismissals and makes no claim about an individual bowler. Evidence includes the pinned book and exact dismissal sequence list, empty for zero. An unstarted innings has no answer yet. A named team without direction needs clarification.

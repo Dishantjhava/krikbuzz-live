@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { teams, type Match } from '../shared/cricket.ts';
+import { teams, type Team, type Match } from '../shared/cricket.ts';
 import { batting, oversOf, type Book, type Answer, type Focus } from '../shared/book.ts';
 import { bookAt } from './book.ts';
 import type { Generation } from './generation.ts';
@@ -10,7 +10,8 @@ const tools = [
   'leader',
   'player',
   'score',
-  'wickets',
+  'wicketsTaken',
+  'wicketsLost',
   'boundaries',
   'sixes',
   'fours',
@@ -25,14 +26,45 @@ const plan = z.strictObject({
   player: z.string().optional(),
 });
 type Plan = z.infer<typeof plan>;
-const battingSide = (i: number) => (i === 1 ? 'India' : 'Australia');
+const other = (team: Team) => (team === 'IND' ? 'AUS' : 'IND');
+function battingOrder(m: Match) {
+  const first = m.innings[0]!.team;
+  return [first, m.innings[1]?.team ?? other(first)];
+}
+function wicketPlan(q: string, current: number, order: Team[]): Plan | string | undefined {
+  const text = q.replace(/^(?:how many |show me |tell me |what is |what was )/, '');
+  const active = /^wickets? (?:did|have|has) (india|australia) (take|taken|lose|lost)$/.exec(text);
+  const passive = /^wickets? (taken|lost) (?:by|for) (india|australia)$/.exec(text);
+  const team = /^(india|australia)(?:'s)? wickets?(?: (taken|lost))?$/.exec(text);
+  const hindi = /^(india|australia) ne kitne wickets? (liye|khoye)$/.exec(text);
+  const name = active?.[1] ?? passive?.[2] ?? team?.[1] ?? hindi?.[1];
+  const verb = active?.[2] ?? passive?.[1] ?? team?.[2] ?? hindi?.[2];
+  if (name && verb) {
+    const side = name === 'india' ? 'IND' : 'AUS';
+    const taken = ['take', 'taken', 'liye'].includes(verb);
+    return {
+      tool: taken ? 'wicketsTaken' : 'wicketsLost',
+      innings: order.indexOf(taken ? other(side) : side) + 1,
+    };
+  }
+  if (name || /^wickets? (?:for|in) (india|australia)$/.test(text))
+    return 'Do you mean wickets taken or lost?';
+  const period =
+    /^wickets(?: (lost|have fallen|fell|down|taken))?(?: (?:in|for|during) (?:the )?(first|second|this) innings)?$/.exec(
+      text,
+    );
+  if (period)
+    return {
+      tool: period[1] === 'taken' ? 'wicketsTaken' : 'wicketsLost',
+      innings: period[2] === 'first' ? 1 : period[2] === 'second' ? 2 : current,
+    };
+}
 const rules: [Plan['tool'], RegExp][] = [
   [
     'leader',
     /^(?:(?:who (?:is|was) )?(?:the )?(?:top|highest)(?: run)? scorer|who (?:has )?(?:made|scored|got) (?:the )?most runs|sabse (?:zyada|jyada) run kisne banaye|सबसे ज्यादा रन किसने बनाए)$/u,
   ],
   ['score', /^(?:(?:current|live|team) )?score(?: now| so far)?$|^score kya hai$/],
-  ['wickets', /^wickets(?: lost| have fallen| fell| down| taken)?$/],
   ['boundaries', /^boundaries(?: have been hit| hit)?$/],
   ['fours', /^fours(?: were hit)?$/],
   ['sixes', /^sixes(?: have been hit| were hit| hit| lage)?$|^kitne chakke lage$/],
@@ -48,7 +80,7 @@ const rules: [Plan['tool'], RegExp][] = [
   ],
 ];
 // Consume the whole question. Only recognized scorebook vocabulary can reach the provider.
-export function interpret(question: string, current: number): Plan | string {
+export function interpret(question: string, current: number, order: Team[]): Plan | string {
   let q = question
     .normalize('NFKC')
     .trim()
@@ -59,8 +91,12 @@ export function interpret(question: string, current: number): Plan | string {
     .trim();
   if (/speed|fastest|km\/h/.test(q)) return 'The simulator does not measure ball speed.';
   if (/^(?:runs in (?:the )?)?last over$/.test(q)) return 'Do you mean the last completed over?';
+  const wickets = wicketPlan(q, current, order);
+  if (wickets) return wickets;
+  const battingIn = (name: string) => order.indexOf(name === 'india' ? 'IND' : 'AUS') + 1;
   const cost = q.match(/^which over cost (australia|india) the most(?: runs)?$/);
-  if (cost) return { tool: 'highestOver', innings: cost[1] === 'india' ? 2 : 1 };
+  if (cost)
+    return { tool: 'highestOver', innings: battingIn(cost[1] === 'india' ? 'australia' : 'india') };
   const player = q.match(
     /^(?:(?:how many (?:runs|balls) did )?([a-z]+(?: [a-z]+)?) (?:score|face|make)|([a-z]+(?: [a-z]+)?)(?:'s)? (?:runs(?: and balls faced)?|balls faced)|(?:runs|balls faced) (?:by|for) ([a-z]+(?: [a-z]+)?))$/,
   );
@@ -73,7 +109,7 @@ export function interpret(question: string, current: number): Plan | string {
     if (people.length)
       return {
         tool: 'player',
-        innings: teams.IND.players.some((n) => n === people[0]) ? 1 : 2,
+        innings: battingIn(teams.IND.players.some((n) => n === people[0]) ? 'india' : 'australia'),
         player: people[0],
       };
   }
@@ -83,30 +119,35 @@ export function interpret(question: string, current: number): Plan | string {
   );
   if (period) {
     if (period[1] !== 'this innings')
-      innings = ['first innings', 'india'].includes(period[1]!) ? 1 : 2;
+      innings =
+        period[1] === 'first innings'
+          ? 1
+          : period[1] === 'second innings'
+            ? 2
+            : battingIn(period[1]!);
     q = q.slice(0, -period[0].length);
   }
   q = q
     .replace(/^(?:what is |what was |what's |show me |tell me |how many )/, '')
     .replace(/^the /, '');
-  const team = q.match(
-    /^(india|australia)(?:'s)? (score|wickets lost|sixes|boundaries|top scorer)$/,
-  );
+  const team = q.match(/^(india|australia)(?:'s)? (score|sixes|boundaries|top scorer)$/);
   if (team && !period) {
-    innings = team[1] === 'india' ? 1 : 2;
+    innings = battingIn(team[1]!);
     q = team[2]!;
   }
   for (const [tool, re] of rules) if (re.test(q)) return { tool, innings };
   return 'I can only verify recorded cricket statistics. Try a full batter name, the current score or a completed over.';
 }
-export function askTask(question: string, current: number, expected: Plan) {
+export function askTask(question: string, current: number, expected: Plan, order: Team[]) {
   return {
     prompt:
       'Classify the cricket question. Return only JSON {"tool":"...","innings":1}. Tools ' +
       tools.join(', ') +
       '. For player only include "player" with full name ' +
       (expected.player ?? '') +
-      '. India bat in 1, Australia in 2. Cost to a team means their bowling innings. Default innings ' +
+      '. Batting order ' +
+      order.map((t) => teams[t].name).join(', ') +
+      '. Taken or cost: bowling. Lost: batting. Default innings ' +
       current +
       '. Question ' +
       JSON.stringify(question),
@@ -126,8 +167,9 @@ export function askTask(question: string, current: number, expected: Plan) {
   };
 }
 export function answerAt(book: Book, p: Plan): Answer {
-  const { balls, innings, target } = book,
-    side = battingSide(innings),
+  if (!book.team || book.innings !== p.innings) throw Error('Invalid answer scope');
+  const { balls, target } = book,
+    side = teams[book.team].name,
     end = balls.at(-1);
   if (!end) return { answer: 'No deliveries recorded yet.' };
   function result(answer: string, focus: Focus = { over: end!.over }) {
@@ -165,15 +207,31 @@ export function answerAt(book: Book, p: Plan): Answer {
           balls.filter((b) => b.legal).length +
           ' legal balls.',
       );
-    case 'wickets':
-      return result(side + ' lost ' + end.wickets + ' wickets.');
+    case 'wicketsTaken':
+    case 'wicketsLost': {
+      const dismissals = balls.filter((b) => b.outcome === 'W');
+      if (dismissals.length !== end.wickets) throw Error('Dismissal count mismatch');
+      const label =
+        p.tool === 'wicketsTaken' ? teams[other(book.team)].name + ' took ' : side + ' lost ';
+      const first = dismissals[0];
+      return result(
+        label + dismissals.length + (dismissals.length === 1 ? ' wicket.' : ' wickets.'),
+        {
+          over: first?.over ?? end.over,
+          seq: first?.seq,
+          dismissals: dismissals.map((b) => b.seq),
+        },
+      );
+    }
     case 'target':
       return target === undefined
         ? { answer: 'No chase target yet.' }
         : result(
             'Target ' +
               target +
-              '. Australia ' +
+              '. ' +
+              side +
+              ' ' +
               (end.score >= target
                 ? 'reached the target.'
                 : book.ended
@@ -236,7 +294,8 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
           .snapshot;
         const q = body.data.question,
           current = m.innings.length,
-          p = interpret(q, current);
+          order = battingOrder(m),
+          p = interpret(q, current, order);
         if (typeof p === 'string') return send({ answer: p });
         if (p.innings > current) return send({ answer: 'That innings has not started yet.' });
         const key = JSON.stringify([m.id, m.round, m.seq, p]),
@@ -244,7 +303,7 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
         if (hit && hit.expires > Date.now()) return send(hit.value);
         let verified = p;
         if (ai) {
-          const task = askTask(q, current, p),
+          const task = askTask(q, current, p, order),
             replyAI = await ai.call('ask', task.prompt);
           if (!replyAI.text)
             return reply

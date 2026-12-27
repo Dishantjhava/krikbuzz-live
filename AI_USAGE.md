@@ -175,3 +175,7 @@ Codex extended the guarded smoke runner to select commentary, Ask or summary ind
 Dishant reported four genuine invocations across three tasks. Granite commentary v2 returned HTTP 200 with choices, validated and accepted in 1,645 ms (exit 0). Gemma Ask reached the transport deadline in 4,121 ms without a captured HTTP status (exit 1). The first Gemma summary returned HTTP 200 with choices and output reason `non_text` in 3,835 ms. Its exit code was not recorded separately. The second summary hit the transport deadline in 4,112 ms without a captured HTTP status (exit 1).
 
 No evidence identifies a specific cause, 429 or credential failure. Timeouts do not establish processing or billing. Codex checked public schemas, read aggregate reservations and disabled thinking only for the two short Gemma tasks. Offline fixtures cover request serialization, incomplete responses, redaction and cancellation. No live rerun.
+
+## Day 4 · Wicket direction
+
+Codex reproduced the wrong Australia answer in an isolated all-out match and added distinct bowling and batting operations, dismissal links and fixture checks for model disagreement and rollover. No live inference.
