@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { transaction } from './database.ts';
+import { extractText, type TextShape } from './ai-text.ts';
 export const models = {
   commentary: '@cf/ibm-granite/granite-4.0-h-micro',
   ask: '@cf/google/gemma-4-26b-a4b-it',
@@ -32,6 +33,9 @@ export const stages = {
   missing_text: 'output',
   empty_text: 'output',
   text_limit: 'output',
+  invalid_choice: 'output',
+  non_text: 'output',
+  conflicting_text: 'output',
   content_rejected: 'validation',
   accepted: 'validation',
   internal: 'local',
@@ -40,7 +44,7 @@ export type Diagnostic = {
   reason?: keyof typeof stages;
   httpStatus: number | null;
   cloudflareCode?: number;
-  shape?: 'response' | 'choices' | 'other' | 'none';
+  shape?: TextShape;
 };
 
 function networkReason(error: unknown) {
@@ -49,8 +53,8 @@ function networkReason(error: unknown) {
   return code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'dns' : 'connection';
 }
 
-// Bound the diagnostic read even for chunked or compressed error responses.
-async function diagnosticBody(res: Response, trace: Diagnostic) {
+// Bound decoded bytes even for chunked or compressed responses.
+async function readBody(res: Response, trace?: Diagnostic) {
   const reader = res.body?.getReader();
   let length = 0,
     raw = '';
@@ -62,14 +66,14 @@ async function diagnosticBody(res: Response, trace: Diagnostic) {
       length += value.byteLength;
       if (length > 65536) {
         void reader.cancel().catch(() => {});
-        if (res.status === 200) trace.reason = 'body_limit';
+        if (trace && res.status === 200) trace.reason = 'body_limit';
         return;
       }
       raw += decoder.decode(value, { stream: true });
     }
   const body = JSON.parse(raw + decoder.decode());
   const code = Array.isArray(body?.errors) ? body.errors[0]?.code : undefined;
-  if (Number.isSafeInteger(code) && code >= 0) trace.cloudflareCode = code;
+  if (trace && Number.isSafeInteger(code) && code >= 0) trace.cloudflareCode = code;
   return body;
 }
 export type Provider = {
@@ -114,13 +118,13 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
         if (trace) {
           trace.reason = 'http_error';
           // An unreadable error body must not erase the known HTTP error.
-          await diagnosticBody(res, trace).catch(() => undefined);
+          await readBody(res, trace).catch(() => undefined);
         } else await res.body?.cancel();
         return { status: res.status };
       }
       let data;
       try {
-        data = trace ? await diagnosticBody(res, trace) : await res.json();
+        data = await readBody(res, trace);
       } catch (error) {
         if (trace)
           trace.reason ??= error instanceof SyntaxError ? 'invalid_json' : networkReason(error);
@@ -133,25 +137,16 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
         if (trace) trace.reason ??= 'unsuccessful';
         return { status: 502 };
       }
-      const value = data.result;
-      const text = task === 'commentary' ? value?.response : value?.choices?.[0]?.message?.content;
-      if (trace) {
-        trace.shape =
-          value == null
-            ? 'none'
-            : typeof value.response === 'string'
-              ? 'response'
-              : Array.isArray(value.choices)
-                ? 'choices'
-                : 'other';
-        if (typeof text !== 'string') trace.reason = 'missing_text';
-        else if (text.length > 1800) trace.reason = 'text_limit';
-        else if (!text.trim()) trace.reason = 'empty_text';
+      const outputText = extractText(data.result, task === 'commentary');
+      if (trace) trace.shape = outputText.shape;
+      if ('reason' in outputText) {
+        if (trace) trace.reason = outputText.reason;
+        return { status: 502 };
       }
-      const tokens = value?.usage?.total_tokens;
+      const tokens = data.result.usage?.total_tokens;
       return {
         status: 200,
-        text: typeof text === 'string' && text.length <= 1800 ? text.trim() : undefined,
+        text: outputText.text,
         tokens: Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : undefined,
       };
     },

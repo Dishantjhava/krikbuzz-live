@@ -211,10 +211,79 @@ it('preserves status 200 on unsuccessful envelopes and ignores non-numeric codes
   const html = await check(async () => new Response(canary, { status: 502 }));
   expect(html.rows[0]).toMatchObject({ reason: 'http_error', httpStatus: 502 });
 });
+it('accepts a Granite chat completion through the same grounded single-attempt check', async () => {
+  const r = await check(async () => choices('Four!'), {}, single);
+  expect(r).toMatchObject({
+    ok: true,
+    attempts: ['commentary'],
+    reservations: ['commentary'],
+    rows: [{ shape: 'choices', httpStatus: 200, verdict: 'validated', reason: 'accepted' }],
+  });
+});
+it('rejects conflicting text, malformed choices, refusals and tool activity after one reservation', async () => {
+  const message = { role: 'assistant', content: 'Four!' };
+  const choice = { index: 0, finish_reason: 'stop', message };
+  for (const [reason, result] of [
+    ['invalid_choice', { choices: [] }],
+    ['invalid_choice', { choices: { 0: choice } }],
+    ['invalid_choice', { choices: [null] }],
+    ['invalid_choice', { choices: [{ index: 1, message }] }],
+    ['invalid_choice', { choices: [choice, choice] }],
+    ['invalid_choice', { choices: [{ message: { ...message, role: 'tool' } }] }],
+    ['invalid_choice', { response: 'Four!', choices: [{}] }],
+    ['missing_text', { choices: [{ message: { content: null } }] }],
+    ['missing_text', { choices: [{ message: { content: [{ text: canary }] } }] }],
+    ['missing_text', { metadata: { message }, nested: { response: 'Four!' } }],
+    ['empty_text', { choices: [{ message: { content: '  ' } }] }],
+    ['text_limit', { choices: [{ message: { content: 'x'.repeat(1801) } }] }],
+    ['conflicting_text', { response: canary, choices: [choice] }],
+    ['non_text', { choices: [{ message: { tool_calls: [{ name: canary }], content: null } }] }],
+    ['non_text', { response: 'Four!', tool_calls: [{ name: canary }] }],
+    ['non_text', { choices: [{ message: { ...message, refusal: canary } }] }],
+    ['non_text', { response: 'Four!', refusal: canary }],
+    ['non_text', { choices: [{ message: { ...message, function_call: { name: canary } } }] }],
+    ['non_text', { choices: [{ ...choice, finish_reason: 'content_filter' }] }],
+    ['non_text', { choices: [{ ...choice, finish_reason: 'length' }] }],
+  ] as const) {
+    const r = await check(async () => success(result));
+    expect(r).toMatchObject({
+      ok: false,
+      attempts: ['commentary'],
+      reservations: ['commentary'],
+      rows: [{ httpStatus: 200, stage: 'output', reason, verdict: 'unavailable' }],
+    });
+  }
+  const both = await check(
+    async () => success({ response: ' Four! ', choices: [choice] }),
+    {},
+    single,
+  );
+  expect(both.rows).toMatchObject([{ shape: 'both', verdict: 'validated' }]);
+});
+
+it('requires a successful provider envelope before inspecting a usable choice', async () => {
+  const result = { choices: [{ message: { content: 'Four!' } }] };
+  for (const body of [
+    null,
+    [],
+    { result },
+    { success: 'true', result },
+    { success: false, result },
+    { success: true, errors: { message: canary }, result },
+    { success: true, errors: [{ message: canary }], result },
+  ]) {
+    const r = await check(async () => Response.json(body));
+    expect(r.rows).toMatchObject([{ stage: 'envelope', reason: 'unsuccessful', httpStatus: 200 }]);
+    expect(r.rows[0].shape).toBeUndefined();
+    expect(r.attempts).toEqual(['commentary']);
+  }
+});
+
 it('distinguishes invalid JSON, wrong shape, missing and empty text, limits and grounding rejection', async () => {
   for (const [reason, make] of [
     ['invalid_json', () => new Response(canary)],
-    ['missing_text', () => choices('Four!')],
+    ['missing_text', () => success({ choices: [{ message: {} }] })],
+    ['content_rejected', () => choices('Caught! ' + canary)],
     ['missing_text', () => success({})],
     ['empty_text', () => success({ response: '  ' })],
     ['text_limit', () => success({ response: 'x'.repeat(1801) })],

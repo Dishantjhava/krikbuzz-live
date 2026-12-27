@@ -155,3 +155,7 @@ The mixed run matched 10,000 score callbacks and 10,000 commentary observations 
 Dishant reported a single unavailable commentary result. Codex inspected the committed adapter, public model schemas and local aggregate reservations. The ledger is consistent with one commentary attempt and cannot establish an HTTP outcome. Added CLI-only diagnostics and a guarded commentary filter. Verification used synthetic fetch responses and an in-memory budget. A stalled error-body test caught a possible loss of the 429 cooldown in the new diagnostic path. The original failure remains undiagnosed. No live inference or quota reset was performed during diagnosis.
 
 Separate follow-ups remain open for Australia's wickets taken versus wickets lost, the 1,734.64 ms suppressed score notification and the 768 px highlight number wrapping.
+
+## Day 4 · Cloudflare text compatibility
+
+Dishant provided a second Granite diagnostic with HTTP 200, a choices-shaped result, missing text and 1,583 ms elapsed. He also confirmed provider usage. This identifies a limitation in the old commentary reader. It cannot establish whether that particular response contained usable commentary. Codex reproduced the failure with a synthetic valid choice before adding the shared text reader. Tests cover both formats, conflict and refusal handling, bounded output, redacted errors, single attempts and the original factual checks. No real inference was run by Codex. Live acceptance remains unverified.

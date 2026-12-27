@@ -45,6 +45,44 @@ it('uses bounded non-streaming model-specific requests and rejects mismatched en
     ).status,
   ).toBe(0);
 });
+it('accepts one assistant choice on both models without a CLI trace, preserving request and metadata', async () => {
+  const env = { CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32), CLOUDFLARE_API_TOKEN: 'synthetic' };
+  for (const task of ['commentary', 'ask', 'summary'] as const) {
+    let calls = 0;
+    const provider = workersAI(env, async (_, init) => {
+      calls++;
+      const body = JSON.parse(String(init!.body));
+      expect(body).toEqual({
+        messages: [{ role: 'user', content: 'synthetic' }],
+        stream: false,
+        ...(task === 'commentary'
+          ? { max_tokens: 48 }
+          : { max_completion_tokens: task === 'ask' ? 120 : 220 }),
+      });
+      return Response.json({
+        success: true,
+        errors: [],
+        result: {
+          choices: [
+            {
+              index: 0,
+              finish_reason: 'stop',
+              message: { role: 'assistant', content: '  Four! ', refusal: null, tool_calls: [] },
+            },
+          ],
+          usage: { total_tokens: 21 },
+        },
+      });
+    });
+    expect(await provider.run(task, 'synthetic', new AbortController().signal)).toEqual({
+      status: 200,
+      text: 'Four!',
+      tokens: 21,
+    });
+    expect(calls).toBe(1);
+  }
+});
+
 it('charges failures, enforces aggregate daily lanes, isolates chat and cools down both gateways on 429', async () => {
   const db = await testDatabase(),
     { pool } = db;
