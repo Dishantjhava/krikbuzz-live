@@ -320,3 +320,7 @@ if ($LASTEXITCODE -eq 0) {
 Two units allow at most eight commentary calls, four Ask calls and two summary calls per UTC day across identically configured gateways, including smoke attempts. Stop with Ctrl+C and explicitly set `$env:AI_GENERATION_ENABLED='false'` before restarting normally. Use the same caps and flags on all simulators and gateways. No real generation runs as part of automated verification. To reproduce the offline trials, run `npm.cmd run test:ai` alone, then `npm.cmd run test:ai:faults`. Reports have unique names under benchmarks/ai.
 
 After an established connection recovers, expand **While you were away** to inspect up to 128 validated missed deliveries grouped by round and innings. Longer gaps retain the recovery count and ordinary score history. A fresh snapshot alone never implies that we know which balls the fan missed.
+
+### Editing match questions
+
+Ask accepts up to 180 characters. Enter submits, Shift+Enter inserts a line break and the Ask button remains available beside the question. Finish composing Hindi input before submitting. Try “How many wickets did Australia take?” and “How many wickets did Australia lose?” to compare bowling and batting. “Australia wickets?” requests clarification. Show the balls links each recorded dismissal and identifies an empty list when no wickets fell.

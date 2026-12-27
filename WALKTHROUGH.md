@@ -358,3 +358,9 @@ For a 20-minute walkthrough, budget three minutes for the fan journey, four for 
 ### After Day 5 implementation
 
 Schedule the cross-product polish pass before submission. Compare the public release candidate with the competition brief on a real phone, verify guest and signed-in flows, reconnect across boundaries, all five tabs, accessibility, error handling, budgets and evidence links. Capture comparable before and after screenshots and rerun acceptance checks. Keep deployment and publishing subject to owner review.
+
+### Recap layout and input review
+
+At 768 CSS pixels, inherited wrapping let a flex item split 26 across two lines. Reserve the numeral's intrinsic width and allow the label to wrap. The browser test measures actual text rectangles after fonts load. Compare the local before and after screenshots in `playwright-report/day4-fixes/`. At 320 CSS pixels the layout exercises equivalent reflow to 640 pixels at 200% zoom.
+
+The question field grows with content on supporting browsers and otherwise provides a resizable multiline field. Its bounded height leaves room for the Ask button. Enter submits outside composition, Shift+Enter adds a line, and keyboard focus remains visible. Verify a physical Hindi keyboard and its suggestion strip separately.

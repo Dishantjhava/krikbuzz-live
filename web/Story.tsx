@@ -192,6 +192,7 @@ export function Story({ match }: { match: Snapshot }) {
     [result, show] = useState<Answer>(),
     [open, view] = useState<Evidence>();
   const request = useRef<AbortController | null>(null);
+  const composing = useRef(false);
   useEffect(() => () => request.current?.abort(), []);
   async function ask(question: string) {
     if (!question.trim() || busy) return;
@@ -251,10 +252,29 @@ export function Story({ match }: { match: Snapshot }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void ask(q);
+            if (!composing.current) void ask(q);
           }}
         >
-          <input
+          <textarea
+            rows={3}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={() => {
+              composing.current = false;
+            }}
+            onKeyDown={(e) => {
+              if (
+                e.key !== 'Enter' ||
+                e.shiftKey ||
+                composing.current ||
+                e.nativeEvent.isComposing ||
+                e.nativeEvent.keyCode === 229
+              )
+                return;
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }}
             aria-label="Match question"
             placeholder="Ask about the score or a player"
             maxLength={180}

@@ -220,6 +220,111 @@ withMatch(
   },
 );
 withMatch(
+  'recap numerals and long questions reflow without hidden digits',
+  async ({ demo, page }) => {
+    await page.setViewportSize({ width: 768, height: 960 });
+    await demo.play(...Array<'W'>(9).fill('W'));
+    await page.goto(demo.url);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const values = page.locator('.highlight-row b');
+    await expect(values.first()).toHaveText('26');
+    const field = page.getByLabel('Match question');
+    const question =
+      'How many runs did Suryakumar Yadav score in the first innings, and how many legal deliveries did he face for India before the innings ended?';
+    await field.fill(question);
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [768, 320, 375, 390, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 950 });
+      await page
+        .locator('.story')
+        .screenshot({ path: 'playwright-report/day4-fixes/after-' + width + '.png' });
+      await readableCards(page);
+      await expect(field).toHaveValue(question);
+      if (width <= 390) expect((await field.boundingBox())!.height).toBeGreaterThan(65);
+    }
+    await field.fill('How many wickets did Australia take?');
+    await field.press('Enter');
+    await expect(page.locator('.ask-card')).toContainText('Australia took 10 wickets.');
+    await page.getByRole('button', { name: 'Show the balls' }).click();
+    const links = page.locator('[aria-label="Dismissals"] button');
+    await expect(links).toHaveCount(10);
+    await links.last().click();
+    await expect(page.locator('.ball-note')).toContainText('Delivery #64');
+    await page.getByRole('button', { name: 'Back to live' }).click();
+    await expect(page.locator('.hero')).toBeFocused();
+  },
+);
+async function readableCards(page: Page) {
+  const ok = await page.locator('.highlight-row b').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const card = node.closest('button')!;
+      return (
+        range.getClientRects().length === 1 &&
+        node.scrollWidth <= node.clientWidth &&
+        card.scrollWidth <= card.clientWidth &&
+        card.scrollHeight <= card.clientHeight
+      );
+    }),
+  );
+  expect(ok).toEqual([true, true, true]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+withMatch(
+  'three-digit highlights, keyboard reflow and Hindi composition stay usable',
+  async ({ demo, page }) => {
+    await demo.play(...Array<6>(36).fill(6), ...Array<'W'>(9).fill('W'));
+    await page.goto(demo.url);
+    await expect(page.locator('.highlight-row b').first()).toHaveText(/^\d{3}$/);
+    await expect(page.locator('.highlight-row')).toContainText('Suryakumar Yadav');
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [1440, 1024, 768, 390, 375, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      await readableCards(page);
+    }
+    // 320 CSS px gives the same layout width as a 640px canvas at 200% zoom.
+    const field = page.getByRole('textbox', { name: 'Match question' });
+    const send = page.getByRole('button', { name: 'Ask', exact: true });
+    await field.fill('x'.repeat(185));
+    await expect(field).toHaveValue('x'.repeat(180));
+    await field.press('Control+Home');
+    await field.press('Delete');
+    await field.press('a');
+    await expect(field).toHaveValue('a' + 'x'.repeat(179));
+    await page.setViewportSize({ width: 320, height: 320 });
+    await field.scrollIntoViewIfNeeded();
+    await expect(field).toBeFocused();
+    await field.press('Tab');
+    await expect(send).toBeFocused();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    expect(await send.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+    await send.press('Shift+Tab');
+    await expect(field).toBeFocused();
+    expect(await field.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+    await page
+      .locator('.story')
+      .screenshot({ path: 'playwright-report/day4-fixes/three-digit-320.png' });
+    let calls = 0;
+    page.on('request', (req) => {
+      if (req.url().includes('/ask?')) calls++;
+    });
+    const hindi = 'सबसे ज्यादा रन किसने बनाए?';
+    await field.fill(hindi);
+    await field.dispatchEvent('compositionstart');
+    await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await field.dispatchEvent('compositionend');
+    await demo.play(0);
+    await expect(field).toHaveValue(hindi);
+    await expect(field).toBeFocused();
+    expect(calls).toBe(0);
+    await field.press('Enter');
+    await expect(page.locator('.ask-card')).toContainText('legal balls');
+    expect(calls).toBe(1);
+  },
+);
+
+withMatch(
   'three innings highlights survive refresh, chase and round reset',
   async ({ demo, page }) => {
     await page.goto(demo.url);

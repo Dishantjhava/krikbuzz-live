@@ -61,9 +61,12 @@
   border-color: var(--blue);
 }
 .highlight-row b {
+  flex: none;
+  white-space: nowrap;
   font:
     600 28px 'Barlow Condensed',
     sans-serif;
+  font-variant-numeric: tabular-nums;
   background: #e8f1ff;
   color: #1552e7;
   padding: 6px 10px;
@@ -78,8 +81,12 @@
   color: #006454;
 }
 .highlight-row svg {
+  flex: none;
   margin-left: auto;
   color: var(--blue);
+}
+.highlight-row button > span {
+  min-width: 0;
 }
 @media (max-width: 720px) {
   .highlight-row {
@@ -147,17 +154,27 @@
 }
 .story form {
   margin: 14px 0 10px;
+  align-items: flex-end;
+  min-width: 0;
 }
-.story input {
+.story textarea {
   border-radius: 10px;
-  padding: 0 12px;
-  height: 44px;
+  padding: 10px 12px;
+  min-height: 44px;
+  max-height: clamp(88px, 42dvh, 244px);
+  field-sizing: content;
+  resize: vertical;
+  overflow-y: auto;
+  font: inherit;
+  color: inherit;
+  line-height: 22px;
   border: 1px solid #becde5;
   font-size: 16px;
   min-width: 0;
   flex: 1;
 }
 .story form button {
+  flex: none;
   min-height: 44px;
   padding: 0 18px;
   background: var(--blue);
