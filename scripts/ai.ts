@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { localConfig } from '../server/database.ts';
 import {
   Generation,
+  generationLimits,
   workersAI,
   models,
   stages,
@@ -35,11 +36,7 @@ function openLocal() {
   pool.on('error', () => {
     process.exitCode = 1;
   });
-  const ai = new Generation(
-    pool,
-    workersAI(process.env),
-    Number(process.env.AI_GENERATION_UNITS ?? 20),
-  );
+  const ai = new Generation(pool, workersAI(process.env), generationLimits(process.env));
   return { ai, close: () => pool.end() };
 }
 

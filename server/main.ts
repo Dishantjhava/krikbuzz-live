@@ -9,7 +9,7 @@ import { startOutbox } from './outbox.ts';
 import { redisPublisher } from './publication.ts';
 import { startSettlement } from './settlement.ts';
 import { cloudflare } from './moderation.ts';
-import { Generation, workersAI } from './generation.ts';
+import { Generation, workersAI, generationLimits } from './generation.ts';
 import { startWriter } from './commentary.ts';
 
 const { url, secret } = localConfig();
@@ -20,7 +20,7 @@ const pool = new Pool({
   options: enabled ? '-c krikbuzz.generate=on' : undefined,
 });
 const ai = enabled
-  ? new Generation(pool, workersAI(process.env), Number(process.env.AI_GENERATION_UNITS ?? 20))
+  ? new Generation(pool, workersAI(process.env), generationLimits(process.env))
   : undefined;
 pool.on('error', (error) => console.error('Idle database connection closed', error.message));
 await migrate(pool);

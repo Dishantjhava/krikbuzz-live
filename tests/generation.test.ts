@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import { setTimeout as delay } from 'node:timers/promises';
-import { workersAI, Generation, models, type Provider } from '../server/generation.ts';
+import {
+  workersAI,
+  Generation,
+  models,
+  generationLimits,
+  type Provider,
+} from '../server/generation.ts';
 import { testDatabase } from './db.ts';
 import { play } from './overs.ts';
 import { processOne } from '../server/commentary.ts';
@@ -120,6 +126,47 @@ it('accepts one assistant choice on both models without a CLI trace, preserving 
       tokens: 21,
     });
     expect(calls).toBe(1);
+  }
+});
+
+it('shares absolute task limits, rejects invalid settings and never spends the first disabled call', async () => {
+  const env = { AI_GENERATION_UNITS: '2' };
+  expect(generationLimits(env)).toEqual({ commentary: 8, ask: 4, summary: 2 });
+  const limits = generationLimits({
+    ...env,
+    AI_COMMENTARY_DAILY_LIMIT: '9',
+    AI_ASK_DAILY_LIMIT: '1',
+    AI_SUMMARY_DAILY_LIMIT: '0',
+  });
+  expect(limits).toEqual({ commentary: 9, ask: 1, summary: 0 });
+  const db = await testDatabase();
+  try {
+    let calls = 0;
+    const provider: Provider = {
+      source: 'Fixture',
+      run: async () => {
+        calls++;
+        return { status: 503 };
+      },
+    };
+    const a = new Generation(db.pool, provider, limits),
+      b = new Generation(db.pool, provider, limits);
+    await a.call('summary', 'q', undefined, ids);
+    for (const value of ['', '-1', '1.5', '40001', 'invalid']) {
+      await new Generation(
+        db.pool,
+        provider,
+        generationLimits({ ...env, AI_ASK_DAILY_LIMIT: value }),
+      ).call('ask', 'q');
+    }
+    expect((await db.pool.query('SELECT 1 FROM ai_usage')).rowCount).toBe(0);
+    await Promise.all([a.call('ask', 'q'), b.call('ask', 'q')]);
+    expect(calls).toBe(1);
+    for (let i = 0; i < 10; i++) await (i % 2 ? a : b).call('commentary', 'q');
+    expect(calls).toBe(10);
+    expect((await db.pool.query('SELECT used FROM chat_budget')).rows[0].used).toBe(0);
+  } finally {
+    await db.close();
   }
 });
 

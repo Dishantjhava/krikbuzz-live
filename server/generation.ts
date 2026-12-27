@@ -200,13 +200,30 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
     },
   };
 }
+type Limits = Record<Task, number>;
+function limitsForUnits(units: number): Limits {
+  const n = Number.isSafeInteger(units) && units >= 1 && units <= 10000 ? units : NaN;
+  return { commentary: 4 * n, ask: 2 * n, summary: n };
+}
+
+// The CLI and all gateways must apply the same caps to the same UTC ledger.
+export function generationLimits(env: NodeJS.ProcessEnv): Limits {
+  const caps = limitsForUnits(Number(env.AI_GENERATION_UNITS ?? 20));
+  if (!Number.isFinite(caps.ask)) return caps;
+  for (const task of Object.keys(caps) as Task[]) {
+    const raw = env['AI_' + task.toUpperCase() + '_DAILY_LIMIT'];
+    if (raw !== undefined) caps[task] = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  }
+  return caps;
+}
+
 export class Generation {
   private busy = { ask: 0, summary: 0, commentary: 0 };
   readonly counts = { ask: 0, commentary: 0, summary: 0, errors: 0, tokens: 0 };
   constructor(
     readonly pool: Pool,
     readonly provider: Provider,
-    private daily = 20,
+    private daily: number | Limits = 20,
     private timeout = 4000,
   ) {}
   async call(task: Task, input: string, trace?: Diagnostic, factIds?: string[]) {
@@ -217,13 +234,14 @@ export class Generation {
       (format ? Buffer.byteLength(JSON.stringify(format)) : 0) +
       256 +
       output[task];
-    if (
-      reserve > 4096 ||
-      !Number.isSafeInteger(this.daily) ||
-      this.daily < 1 ||
-      this.daily > 10000
-    ) {
+    const cap = (typeof this.daily === 'number' ? limitsForUnits(this.daily) : this.daily)[task];
+    if (reserve > 4096 || !Number.isSafeInteger(cap) || cap < 0 || cap > 40000) {
       if (trace) trace.reason = reserve > 4096 ? 'input_limit' : 'units';
+      return { status: 503 };
+    }
+    // ON CONFLICT guards updates only. Never insert the first call for a disabled lane.
+    if (cap === 0) {
+      if (trace) trace.reason = 'budget';
       return { status: 503 };
     }
     if (this.busy[task] >= (task === 'ask' ? 3 : 1)) {
@@ -232,7 +250,6 @@ export class Generation {
     }
     this.busy[task]++;
     try {
-      const cap = this.daily * { ask: 2, summary: 1, commentary: 4 }[task];
       const ok = await transaction(this.pool, async (db) => {
         const gate = await db.query(
           'SELECT cooldown<=clock_timestamp() AS ok FROM ai_control FOR UPDATE',
