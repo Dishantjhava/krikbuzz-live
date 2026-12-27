@@ -7,9 +7,16 @@ import { testDatabase } from './db.ts';
 import { play, dots } from './overs.ts';
 import type { Answer } from '../shared/book.ts';
 
-async function setup(provider?: () => Promise<{ text?: string; status: number }>) {
+async function setup(
+  provider?: () => Promise<{ text?: string; status: number }>,
+  timeout?: number,
+  source: 'Fixture' | 'Workers AI' = 'Fixture',
+  units = 20,
+) {
   const db = await testDatabase();
-  const ai = provider ? new Generation(db.pool, { source: 'Fixture', run: provider }) : undefined;
+  const ai = provider
+    ? new Generation(db.pool, { source, run: provider }, units, timeout)
+    : undefined;
   const app = await createApi(db.pool, randomUUID(), undefined, ai);
   const post = (question: string, path = '/api/matches/demo/ask?evidence=1') =>
     app.inject({ method: 'POST', url: path, payload: { question } });
@@ -154,7 +161,7 @@ it('checks model output, declines malformed responses and caches only within the
     await close();
   }
 });
-it('rejects a previous round and distinguishes unavailable from overload', async () => {
+it('rejects a previous round and preserves scorebook provenance during provider failure', async () => {
   const { db, post, close } = await setup(async () => {
     await play(db.pool, ...allOut, 1, 1);
     return { status: 200, text: '{"tool":"score","innings":1}' };
@@ -166,9 +173,103 @@ it('rejects a previous round and distinguishes unavailable from overload', async
   }
   const offline = await setup(async () => ({ status: 503 }));
   try {
-    expect((await offline.post('score')).statusCode).toBe(503);
+    await play(offline.db.pool, 4);
+    const result = await offline.ask('score');
+    expect(result).toMatchObject({
+      source: 'Scorebook',
+      evidence: { book: { round: 1, through: 1, innings: 1 } },
+    });
+    expect(result.answer).toContain('4/0');
+    expect((await offline.post('score', '/api/matches/demo/ask')).json()).toEqual({
+      answer: result.answer,
+    });
+    expect(offline.ai!.counts.ask).toBe(1);
   } finally {
     await offline.close();
+  }
+});
+it('keeps scoring through timeout and local overload without moving the answer pin', async () => {
+  let active = 0;
+  let started!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const t = await setup(async () => {
+    if (++active === 3) started();
+    return new Promise<never>(() => {});
+  }, 600);
+  try {
+    await play(t.db.pool, 6);
+    const pending = Array.from({ length: 3 }, () => t.ask('score'));
+    await entered;
+    expect((await t.post('score')).statusCode).toBe(429);
+    await play(t.db.pool, 4);
+    for (const answer of await Promise.all(pending)) {
+      expect(answer.source).toBe('Scorebook');
+      expect(answer.evidence?.book.through).toBe(1);
+      expect(answer.answer).toContain('6/0');
+    }
+    expect((await t.ask('score')).answer).toContain('10/0');
+    expect(t.ai!.counts.ask).toBe(4);
+  } finally {
+    await t.close();
+  }
+});
+it('uses the book after budget and cooldown denial but preserves admission database errors', async () => {
+  const t = await setup(
+    async () => {
+      throw Error('no request expected');
+    },
+    undefined,
+    'Fixture',
+    2,
+  );
+  try {
+    await play(t.db.pool, 4);
+    await t.db.pool.query(
+      "INSERT INTO ai_usage(day,task,calls,reserved) VALUES ((now() AT TIME ZONE 'UTC')::date,'ask',4,1024)",
+    );
+    expect(await t.ask('score')).toMatchObject({ source: 'Scorebook' });
+    await t.db.pool.query("UPDATE ai_control SET cooldown=now()+interval '60 seconds'");
+    expect(await t.ask('Top scorer?')).toMatchObject({ source: 'Scorebook' });
+    await t.db.pool.query('ALTER TABLE ai_control RENAME TO disabled_control');
+    expect((await t.post('wickets')).statusCode).toBe(503);
+    expect(t.ai!.counts.ask).toBe(0);
+  } finally {
+    await t.close();
+  }
+});
+it('attributes only a validated model plan to the configured provider', async () => {
+  let text = '{"tool":"leader","innings":1}';
+  const t = await setup(async () => ({ status: 200, text }), undefined, 'Workers AI');
+  try {
+    await play(t.db.pool, 4);
+    expect((await t.ask('Top scorer?')).source).toBe('Workers AI');
+    for (const invalid of [
+      'not json',
+      '{"tool":"score","innings":2}',
+      '{"tool":"leader","innings":1}',
+    ]) {
+      text = invalid;
+      expect(await t.ask('score')).toEqual({
+        answer: 'I could not verify that interpretation. Please rephrase.',
+      });
+    }
+    expect((await t.ask('Fastest ball?')).evidence).toBeUndefined();
+    expect(t.ai!.counts.ask).toBe(4);
+  } finally {
+    await t.close();
+  }
+});
+it('does not return a stale fallback on rollover after a network error', async () => {
+  const t = await setup(async () => {
+    await play(t.db.pool, ...allOut, 1, 1);
+    throw Error('simulated outage');
+  });
+  try {
+    expect((await t.post('score')).statusCode).toBe(409);
+  } finally {
+    await t.close();
   }
 });
 it('checks the stored batting order, model direction and cached operation', async () => {

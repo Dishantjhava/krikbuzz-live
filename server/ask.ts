@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { teams, type Team, type Match } from '../shared/cricket.ts';
 import { batting, oversOf, type Book, type Answer, type Focus } from '../shared/book.ts';
 import { bookAt } from './book.ts';
-import type { Generation } from './generation.ts';
+import type { Diagnostic, Generation } from './generation.ts';
 
 import { tools } from './ai-schema.ts';
 const planFields = z.strictObject({
@@ -300,17 +300,25 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
           hit = cache.get(key);
         if (hit && hit.expires > Date.now()) return send(hit.value);
         let verified = p;
+        let source = 'Scorebook';
         if (ai) {
+          // Only reach this point with an independently understood, unambiguous question.
+          const trace: Diagnostic = { httpStatus: null };
           const task = askTask(q, current, p, order),
-            replyAI = await ai.call('ask', task.prompt);
-          if (!replyAI.text)
+            replyAI = await ai.call('ask', task.prompt, trace);
+          if (replyAI.status === 429)
             return reply
-              .code(replyAI.status === 429 ? 429 : 503)
+              .code(429)
               .send({ error: 'Match assistant unavailable. Try again shortly.' });
-          const checked = task.check(replyAI.text);
-          if (!checked.ok)
-            return send({ answer: 'I could not verify that interpretation. Please rephrase.' });
-          verified = checked.plan;
+          if (trace.reason === 'database')
+            return reply.code(503).send({ error: 'Scorebook temporarily unavailable.' });
+          if (replyAI.text) {
+            const checked = task.check(replyAI.text);
+            if (!checked.ok)
+              return send({ answer: 'I could not verify that interpretation. Please rephrase.' });
+            verified = checked.plan;
+            source = ai.provider.source;
+          }
         }
         const result = answerAt(await bookAt(pool, m, verified.innings), verified);
         if (
@@ -322,7 +330,7 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
           ).rowCount
         )
           return reply.code(409).send({ error: 'The round changed. Ask again.' });
-        result.source = ai?.provider.source ?? 'Scorebook';
+        result.source = source;
         if (cache.size >= 64) cache.delete(cache.keys().next().value!);
         cache.set(key, { value: result, expires: Date.now() + 5000 });
         return send(result);
