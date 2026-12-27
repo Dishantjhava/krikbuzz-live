@@ -268,3 +268,7 @@ Generation defaults off. Keep the example model IDs and AI_GENERATION_ENABLED=fa
 Try “Which over cost Australia the most?”, “Gill runs”, “Sabse zyada run kisne banaye?” or “Fastest ball?”. Open **Show the balls** and use the over chart or arrows. Back to live returns focus to the current score. A partial over is excluded from completed-over comparisons. Names and questions outside the small supported vocabulary can require clarification.
 
 Public POST /api/matches/demo/ask accepts `{"question":"Who is the top scorer?"}` and returns `{"answer":"…"}`. Add `?evidence=1` for the pinned book and focus. Disabled generation uses the labelled scorebook parser. When enabled, the model must independently identify the same operation, player and innings. A provider outage returns 503. Retry after a 409 round change or a 429 limit.
+
+## Innings replay
+
+At the break, open any of three highlights to inspect the underlying innings. The selector retains the latest four finishes across rounds. The initial scorebook recap remains usable during an outage. An approved AI selection replaces it in place. In a one-ball chase, three facts may refer to that same delivery.

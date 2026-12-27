@@ -139,3 +139,7 @@ Codex implemented and tested migration 007, the worker, provider boundary and fe
 ## Day 4 · Ask and evidence
 
 Codex used the supplied mobile and desktop layouts as references, wired React to recorded balls and added a strict plan boundary with local doubles. No scripted reference results ship. The first browser expectation counted the fixture wide twice. Its 57/1 already included that wide, so three sixes and a four take the live total to 79/1. The pinned over still includes all seven deliveries.
+
+## Day 4 · Innings replay
+
+Codex wired the final score trigger, verified fact selection, history selector and linked evidence. Tests cover the exact finish without a successor, a stale lease, replay after rollover, malformed ID lists and provider failure. A deterministic provider selected test IDs. Genuine model quality and latency remain unmeasured.

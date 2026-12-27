@@ -23,6 +23,23 @@ export function batting(balls: Ball[]) {
   }
   return [...stats.values()].sort((a, b) => b.runs - a.runs);
 }
+
+export type Moment = {
+  id: string;
+  value: number;
+  label: string;
+  detail: string;
+  clause: string;
+  focus: Focus;
+};
+export type Recap = {
+  round: number;
+  innings: number;
+  through: number;
+  result: string;
+  source: string;
+  story: { moments: Moment[]; text: string };
+};
 export function oversOf(balls: Ball[]) {
   const groups: Ball[][] = [];
   for (const b of balls) (groups[b.over - 1] ??= []).push(b);

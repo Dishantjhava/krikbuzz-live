@@ -191,6 +191,38 @@ withMatch(
 );
 
 withMatch(
+  'three innings highlights survive refresh, chase and round reset',
+  async ({ demo, page }) => {
+    await page.goto(demo.url);
+    const field = page.getByLabel('Match question');
+    await field.fill('Still typing');
+    await demo.play(...Array<'W'>(9).fill('W'));
+    const cards = page.locator('.highlight-row button');
+    await expect(cards).toHaveCount(3);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Still typing');
+    await demo.play(...Array<'W'>(10).fill('W'), 0);
+    await page.reload();
+    await page.getByLabel('Replay innings').selectOption({ label: 'Round 1 · Innings 1' });
+    for (let i = 0; i < 3; i++) {
+      await cards.nth(i).click();
+      await expect(page.locator('.proof')).toContainText('As of #64');
+      if (i === 1)
+        for (const width of [320, 390, 768, 1440]) {
+          await page.setViewportSize({ width, height: 950 });
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          ).toBe(true);
+          await page
+            .locator('.story')
+            .screenshot({ path: 'playwright-report/ai/recap-' + width + '.png' });
+        }
+      await page.getByRole('button', { name: 'Back to live' }).click();
+    }
+  },
+);
+
+withMatch(
   'scorebook evidence stays pinned with extras and keyboard navigation',
   async ({ page, demo }) => {
     await demo.play(6, 6, 6, 0, 0, 0);

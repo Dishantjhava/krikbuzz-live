@@ -353,3 +353,9 @@ The opt-in /api/matches/demo/insights/live EventSource shares a 600 ms database 
 The server captures one committed snapshot before inference. The model can propose only a typed plan over supported cricket vocabulary. A whole-question parser checks scope and arguments. Only server code reads the immutable sequence window and calculates answers. The reader checks continuity and reconciles runs, wickets and legal balls. Beyond 1,024 round deliveries it declines evidence. Per-IP throttling, six in-flight handlers and three simultaneous model requests per process complement shared daily reservations. Cache up to 64 verified answers for five seconds per gateway keyed by match, round, sequence and intent. A changed round during analysis requires a retry.
 
 A book contains the full selected innings through the pin. Totals include extras, individual scores count numeric outcomes only, and a bye counts as a legal ball. Repeated positions have unique sequence keys. A live score update never changes the book currently open.
+
+## Frozen innings
+
+Migration 008 mirrors the shared finish predicate on each changed score. The transaction stores a unique match, round and innings snapshot and queues summary work exactly when the 120th legal ball, tenth wicket or winning run lands. Tests exercise the SQL mirror against shared scoring, including ties and illegal winning deliveries. The reader checks finished() and the final sequence against stored evidence.
+
+The writer offers scoped, immutable fact IDs and allows a validated three-ID order plus a caption style. Names, clauses, numbers and evidence links come from the scorebook. A failure leaves deterministic highlights. The opt-in stream shares four compact cards per gateway and one connection across the active tab. Only an explicit highlight request fetches its frozen book. This is constrained editorial selection, with no open-ended generated prose.

@@ -1,4 +1,35 @@
 import { useEffect, useState } from 'react';
+import type { Recap } from '../shared/book.ts';
+type Page = { matchId: string; lines: Line[]; recaps: Recap[] };
+// Feed, replay and recap share a single optional connection in this tab.
+let stream: EventSource | undefined, last: Page | undefined;
+const listeners = new Set<{ data: (p: Page) => void; open: () => void }>();
+export function listen(data: (p: Page) => void, open = () => {}) {
+  const listener = { data, open };
+  listeners.add(listener);
+  if (!stream) {
+    stream = new EventSource('/api/matches/demo/insights/live');
+    stream.onmessage = (e) => {
+      const page: Page = JSON.parse(e.data);
+      if (page.matchId !== 'demo') return;
+      last = page;
+      for (const l of listeners) l.data(page);
+    };
+    stream.onopen = () => {
+      for (const l of listeners) l.open();
+    };
+  }
+  if (last) data(last);
+  if (stream.readyState === 1) open();
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) {
+      stream?.close();
+      stream = undefined;
+      last = undefined;
+    }
+  };
+}
 export type Line = { seq: number; line: string; source: string };
 export function useLines(first: number, through: number, full: boolean) {
   const [map, set] = useState(new Map<number, Line>());
@@ -16,9 +47,7 @@ export function useLines(first: number, through: number, full: boolean) {
         return next;
       });
     }
-    const stream = new EventSource(url + '/live');
-    stream.onmessage = (event) => apply(JSON.parse(event.data));
-    stream.onopen = async () => {
+    const stop = listen(apply, async () => {
       if (!full) return;
       let before = through + 1;
       try {
@@ -33,10 +62,10 @@ export function useLines(first: number, through: number, full: boolean) {
       } catch {
         /* The immediate scorebook remains visible. */
       }
-    };
+    });
     return () => {
       controller.abort();
-      stream.close();
+      stop();
     };
     // through is the upper bound on mount. Live results arrive on the shared stream.
   }, [first, full]);

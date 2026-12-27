@@ -12,6 +12,7 @@ import { Dot } from './Hero.tsx';
 import { outcomeText } from './Feed.tsx';
 import { useLines } from './lines.ts';
 import './story.css';
+import { Recaps } from './Recaps.tsx';
 
 function Scope({ book }: { book: Evidence['book'] }) {
   return (
@@ -224,6 +225,7 @@ export function Story({ match }: { match: Snapshot }) {
   ];
   return (
     <section className={'story' + (open ? ' exploring' : '')} aria-label="Match insights">
+      <Recaps view={view} />
       {open && (
         <Replay data={open} key={JSON.stringify(open.focus) + open.book.through} close={close} />
       )}

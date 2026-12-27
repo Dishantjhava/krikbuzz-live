@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { cursor } from './chat.ts';
 import { z } from 'zod';
+import { frozen, recapReader } from './recaps.ts';
 
 export async function lines(pool: Pool, id: string, before = Number.MAX_SAFE_INTEGER) {
   const q = {
@@ -15,6 +16,14 @@ export async function lines(pool: Pool, id: string, before = Number.MAX_SAFE_INT
   return (await pool.query(q)).rows;
 }
 export function installInsights(app: FastifyInstance, pool: Pool) {
+  const recaps = recapReader(pool);
+  app.get('/api/matches/demo/recaps', async (req, reply) => {
+    const q = z.strictObject({ through: cursor }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: 'Invalid sequence.' });
+    const book = await frozen(pool, 'demo', q.data.through);
+    if (!book) return reply.code(404).send({ error: 'Unknown innings.' });
+    return book;
+  });
   // One compact rolling snapshot per gateway. No Redis hint is needed for correctness.
   const listeners = new Set<ServerResponse>();
   let last = '',
@@ -31,7 +40,13 @@ export function installInsights(app: FastifyInstance, pool: Pool) {
   async function check() {
     try {
       const frame =
-        'data: ' + JSON.stringify({ matchId: 'demo', lines: await lines(pool, 'demo') }) + '\n\n';
+        'data: ' +
+        JSON.stringify({
+          matchId: 'demo',
+          lines: await lines(pool, 'demo'),
+          recaps: await recaps(),
+        }) +
+        '\n\n';
       const changed = frame !== last;
       last = frame;
       if (changed || ++pulse >= 20) {

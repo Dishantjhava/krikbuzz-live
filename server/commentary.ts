@@ -1,6 +1,7 @@
 import type { Ball } from '../shared/cricket.ts';
 import type { Pool } from 'pg';
 import { Generation, version } from './generation.ts';
+import { frozen, summaryTask } from './recaps.ts';
 
 // Accept only clauses licensed by the recorded outcome. Fill every name locally.
 const clauses: Record<string, string[]> = {
@@ -76,8 +77,11 @@ export async function finish(pool: Pool, w: Work, result: unknown, source: strin
 export async function processOne(ai: Generation) {
   const w = await claim(ai.pool);
   if (!w) return false;
-  const spec = lineTask(w.event);
-  const response = await ai.call('commentary', spec.prompt);
+  const spec =
+    w.task === 'summary'
+      ? summaryTask((await frozen(ai.pool, w.match_id, Number(w.seq)))!)
+      : lineTask(w.event);
+  const response = await ai.call(w.task, spec.prompt);
   await finish(
     ai.pool,
     w,
