@@ -1,3 +1,19 @@
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: 'export WS_ALLOWED_ORIGINS="https://$RENDER_EXTERNAL_HOSTNAME" && npm start'
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NPM_CONFIG_PRODUCTION
+        value: 'false'
+      - key: HOST
+        value: '0.0.0.0'
       - key: JWT_SECRET
         generateValue: true
       - key: DATABASE_URL
@@ -14,13 +30,13 @@
       - key: CLOUDFLARE_API_TOKEN
         sync: false
       - key: AI_MODERATION_MODEL
-        value: "@cf/meta/llama-guard-3-8b"
+        value: '@cf/meta/llama-guard-3-8b'
       - key: AI_DAILY_REQUESTS
-        value: "100"
+        value: '100'
       - key: AI_GENERATION_ENABLED
-        value: "false"
+        value: 'false'
       - key: AI_GENERATION_UNITS
-        value: "2"
+        value: '2'
 
   - type: keyvalue
     name: krikbuzz-redis
