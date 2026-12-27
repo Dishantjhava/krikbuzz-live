@@ -88,6 +88,8 @@ export async function runSmoke(
           httpStatus: trace.httpStatus,
           cloudflareCode: trace.cloudflareCode,
           shape: trace.shape,
+          ...trace.completion,
+          totalTokens: trace.totalTokens,
         }),
       );
       if (verdict !== 'validated') return false;

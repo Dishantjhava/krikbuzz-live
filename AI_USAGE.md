@@ -169,3 +169,9 @@ Codex reviewed the prompt and Cloudflare schema, added commentary-only temperatu
 ## Day 4 · Independent generation checks
 
 Codex extended the guarded smoke runner to select commentary, Ask or summary independently. Tests use synthetic responses and a simulated reservation ledger to check task isolation, admission, rate limits, failure exits and combined ordering. The existing database-backed generation tests exercise shared limits separately. No real smoke was executed for this change. The two owner-reported checks above predate this revision and provide no live Ask or recap evidence.
+
+## Day 4 · Gemma investigation
+
+Dishant reported four genuine invocations across three tasks. Granite commentary v2 returned HTTP 200 with choices, validated and accepted in 1,645 ms (exit 0). Gemma Ask reached the transport deadline in 4,121 ms without a captured HTTP status (exit 1). The first Gemma summary returned HTTP 200 with choices and output reason `non_text` in 3,835 ms. Its exit code was not recorded separately. The second summary hit the transport deadline in 4,112 ms without a captured HTTP status (exit 1).
+
+No evidence identifies a specific cause, 429 or credential failure. Timeouts do not establish processing or billing. Codex checked public schemas, read aggregate reservations and disabled thinking only for the two short Gemma tasks. Offline fixtures cover request serialization, incomplete responses, redaction and cancellation. No live rerun.

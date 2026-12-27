@@ -1,21 +1,61 @@
 type Fields = Record<string, unknown>;
 export type TextShape = 'response' | 'choices' | 'both' | 'other' | 'none';
 type Failure =
-  'missing_text' | 'empty_text' | 'text_limit' | 'invalid_choice' | 'non_text' | 'conflicting_text';
+  | 'missing_text'
+  | 'empty_text'
+  | 'text_limit'
+  | 'invalid_choice'
+  | 'non_text'
+  | 'conflicting_text'
+  | 'truncated'
+  | 'filtered'
+  | 'tool_call'
+  | 'refusal';
+const finishes = ['stop', 'length', 'content_filter', 'tool_calls', 'function_call'] as const;
+export type Completion = {
+  finishReason?: (typeof finishes)[number] | 'unknown';
+  hasFinalText: boolean;
+  refusalPresent: boolean;
+  toolCallPresent: boolean;
+};
 type Extraction = { shape: TextShape } & ({ text: string } | { reason: Failure });
 
 function object(value: unknown): value is Fields {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function nonText(value: Fields) {
-  return (
-    value.refusal != null ||
-    value.function_call != null ||
-    (value.tool_calls != null &&
-      (!Array.isArray(value.tool_calls) || value.tool_calls.length > 0)) ||
-    (value.finish_reason !== undefined && value.finish_reason !== 'stop')
-  );
+function inspect(
+  parts: Fields[],
+  text: unknown,
+  trace?: { completion?: Completion },
+): Failure | undefined {
+  const reasons = parts.map((p) => p.finish_reason).filter((r) => r !== undefined);
+  const unsafe = reasons.find((r) => r !== 'stop');
+  const reason = unsafe === undefined ? reasons[0] : unsafe;
+  const finishReason = reasons.length
+    ? (finishes.find((r) => r === reason) ?? 'unknown')
+    : undefined;
+  const refusalPresent = parts.some((p) => p.refusal != null);
+  const toolCallPresent =
+    parts.some(
+      (p) =>
+        p.function_call != null ||
+        (p.tool_calls != null && (!Array.isArray(p.tool_calls) || p.tool_calls.length > 0)),
+    ) ||
+    finishReason === 'tool_calls' ||
+    finishReason === 'function_call';
+  if (trace)
+    trace.completion = {
+      finishReason,
+      hasFinalText: typeof text === 'string' && !!text.trim(),
+      refusalPresent,
+      toolCallPresent,
+    };
+  if (refusalPresent) return 'refusal';
+  if (toolCallPresent) return 'tool_call';
+  if (finishReason === 'length') return 'truncated';
+  if (finishReason === 'content_filter') return 'filtered';
+  if (finishReason === 'unknown') return 'non_text';
 }
 
 function readText(shape: TextShape, text: unknown): Extraction {
@@ -26,14 +66,20 @@ function readText(shape: TextShape, text: unknown): Extraction {
 }
 
 // Called only after validating the REST envelope. Never search nested metadata for text.
-export function extractText(value: unknown, allowDirect: boolean): Extraction {
+export function extractText(
+  value: unknown,
+  allowDirect: boolean,
+  trace?: { completion?: Completion },
+): Extraction {
   if (!object(value)) return { shape: value == null ? 'none' : 'other', reason: 'missing_text' };
   const direct = Object.hasOwn(value, 'response');
   const chat = Object.hasOwn(value, 'choices');
   const shape = chat ? (direct ? 'both' : 'choices') : direct ? 'response' : 'other';
-  if (nonText(value)) return { shape, reason: 'non_text' };
-  if (!chat)
+  if (!chat) {
+    const reason = inspect([value], value.response, trace);
+    if (reason) return { shape, reason };
     return allowDirect ? readText(shape, value.response) : { shape, reason: 'missing_text' };
+  }
   // We request one completion. Do not skip a bad first choice or pick among alternatives.
   const choices = value.choices;
   if (!Array.isArray(choices) || choices.length !== 1 || !object(choices[0]))
@@ -46,7 +92,8 @@ export function extractText(value: unknown, allowDirect: boolean): Extraction {
     (message.role !== undefined && message.role !== 'assistant')
   )
     return { shape, reason: 'invalid_choice' };
-  if (nonText(choice) || nonText(message)) return { shape, reason: 'non_text' };
+  const reason = inspect([value, choice, message], message.content, trace);
+  if (reason) return { shape, reason };
   const content = readText(shape, message.content);
   if (!direct || 'reason' in content) return content;
   const other = readText(shape, value.response);

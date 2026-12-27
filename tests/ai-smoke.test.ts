@@ -84,6 +84,11 @@ async function check(fake: typeof fetch, options: Options = {}, args = [guard]) 
           'httpStatus',
           'cloudflareCode',
           'shape',
+          'hasFinalText',
+          'finishReason',
+          'toolCallPresent',
+          'refusalPresent',
+          'totalTokens',
           'latencyMs',
         ].includes(k),
       ),
@@ -303,13 +308,13 @@ it('rejects conflicting text, malformed choices, refusals and tool activity afte
     ['empty_text', { choices: [{ message: { content: '  ' } }] }],
     ['text_limit', { choices: [{ message: { content: 'x'.repeat(1801) } }] }],
     ['conflicting_text', { response: canary, choices: [choice] }],
-    ['non_text', { choices: [{ message: { tool_calls: [{ name: canary }], content: null } }] }],
-    ['non_text', { response: 'Four!', tool_calls: [{ name: canary }] }],
-    ['non_text', { choices: [{ message: { ...message, refusal: canary } }] }],
-    ['non_text', { response: 'Four!', refusal: canary }],
-    ['non_text', { choices: [{ message: { ...message, function_call: { name: canary } } }] }],
-    ['non_text', { choices: [{ ...choice, finish_reason: 'content_filter' }] }],
-    ['non_text', { choices: [{ ...choice, finish_reason: 'length' }] }],
+    ['tool_call', { choices: [{ message: { tool_calls: [{ name: canary }], content: null } }] }],
+    ['tool_call', { response: 'Four!', tool_calls: [{ name: canary }] }],
+    ['refusal', { choices: [{ message: { ...message, refusal: canary } }] }],
+    ['refusal', { response: 'Four!', refusal: canary }],
+    ['tool_call', { choices: [{ message: { ...message, function_call: { name: canary } } }] }],
+    ['filtered', { choices: [{ ...choice, finish_reason: 'content_filter' }] }],
+    ['truncated', { choices: [{ ...choice, finish_reason: 'length' }] }],
   ] as const) {
     const r = await check(async () => success(result));
     expect(r).toMatchObject({
@@ -445,4 +450,81 @@ it('rejects a wrong scorebook operation and skips the recap', async () => {
     shape: 'choices',
   });
   expect(r.ok).toBe(false);
+});
+
+it('uses only final Gemma text and reports bounded completion metadata', async () => {
+  for (const [finish_reason, reason] of [
+    ['length', 'truncated'],
+    ['content_filter', 'filtered'],
+    ['tool_calls', 'tool_call'],
+    [canary, 'non_text'],
+  ] as const) {
+    const result = await check(
+      async () =>
+        success({
+          choices: [{ finish_reason, message: { content: canary } }],
+          usage: { total_tokens: 128 },
+        }),
+      {},
+      [guard, '--task=summary'],
+    );
+    expect(result).toMatchObject({
+      attempts: ['summary'],
+      reservations: ['summary'],
+      ok: false,
+      rows: [
+        {
+          finishReason: finish_reason === canary ? 'unknown' : finish_reason,
+          reason,
+          totalTokens: 128,
+          hasFinalText: true,
+        },
+      ],
+    });
+  }
+  for (const [message, reason] of [
+    [{ content: null, reasoning_content: canary }, 'missing_text'],
+    [{ content: ' ', reasoning: canary }, 'empty_text'],
+    [{ content: null, tool_calls: [{ name: canary }] }, 'tool_call'],
+    [{ content: null, refusal: canary }, 'refusal'],
+    [{ content: JSON.stringify({ ids: ['a', 'b', 'c'], style: 'short' }) }, 'content_rejected'],
+  ] as const) {
+    const r = await check(
+      async () => success({ choices: [{ message }], usage: { total_tokens: canary } }),
+      {},
+      [guard, '--task=summary'],
+    );
+    expect(r).toMatchObject({
+      attempts: ['summary'],
+      ok: false,
+      rows: [
+        { reason, toolCallPresent: reason === 'tool_call', refusalPresent: reason === 'refusal' },
+      ],
+    });
+  }
+});
+it('cancels a stalled Gemma response body once and preserves HTTP errors', async () => {
+  for (const status of [200, 503]) {
+    let cancelled = 0;
+    const r = await check(
+      async () =>
+        new Response(
+          new ReadableStream({
+            cancel() {
+              cancelled++;
+            },
+          }),
+          { status },
+        ),
+      { timeout: 40 },
+      [guard, '--task=ask'],
+    );
+    expect(cancelled).toBe(1);
+    expect(r).toMatchObject({
+      attempts: ['ask'],
+      reservations: ['ask'],
+      ok: false,
+      rows: [{ httpStatus: status, reason: status === 200 ? 'deadline' : 'http_error' }],
+    });
+  }
 });

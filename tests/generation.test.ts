@@ -57,7 +57,10 @@ it('accepts one assistant choice on both models without a CLI trace, preserving 
         stream: false,
         ...(task === 'commentary'
           ? { max_tokens: 48, temperature: 0 }
-          : { max_completion_tokens: task === 'ask' ? 120 : 220 }),
+          : {
+              max_completion_tokens: task === 'ask' ? 120 : 220,
+              chat_template_kwargs: { enable_thinking: false },
+            }),
       });
       return Response.json({
         success: true,

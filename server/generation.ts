@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { transaction } from './database.ts';
-import { extractText, type TextShape } from './ai-text.ts';
+import { extractText, type TextShape, type Completion } from './ai-text.ts';
 export const models = {
   commentary: '@cf/ibm-granite/granite-4.0-h-micro',
   ask: '@cf/google/gemma-4-26b-a4b-it',
@@ -37,6 +37,10 @@ export const stages = {
   text_limit: 'output',
   invalid_choice: 'output',
   non_text: 'output',
+  truncated: 'output',
+  filtered: 'output',
+  tool_call: 'output',
+  refusal: 'output',
   conflicting_text: 'output',
   content_rejected: 'validation',
   excessive_length: 'validation',
@@ -52,6 +56,8 @@ export type Diagnostic = {
   httpStatus: number | null;
   cloudflareCode?: number;
   shape?: TextShape;
+  completion?: Completion;
+  totalTokens?: number;
 };
 
 function networkReason(error: unknown) {
@@ -61,23 +67,35 @@ function networkReason(error: unknown) {
 }
 
 // Bound decoded bytes even for chunked or compressed responses.
-async function readBody(res: Response, trace?: Diagnostic) {
+async function readBody(res: Response, signal: AbortSignal, trace?: Diagnostic) {
   const reader = res.body?.getReader();
   let length = 0,
     raw = '';
   const decoder = new TextDecoder();
-  if (reader)
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > 65536) {
-        void reader.cancel().catch(() => {});
-        if (trace && res.status === 200) trace.reason = 'body_limit';
-        return;
+  if (reader) {
+    const cancel = () => {
+      void reader.cancel().catch(() => {});
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        const { value, done } = await reader.read();
+        signal.throwIfAborted();
+        if (done) break;
+        length += value.byteLength;
+        if (length > 65536) {
+          void reader.cancel().catch(() => {});
+          if (trace && res.status === 200) trace.reason = 'body_limit';
+          return;
+        }
+        raw += decoder.decode(value, { stream: true });
       }
-      raw += decoder.decode(value, { stream: true });
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      reader.releaseLock();
     }
+  }
   const body = JSON.parse(raw + decoder.decode());
   const code = Array.isArray(body?.errors) ? body.errors[0]?.code : undefined;
   if (trace && Number.isSafeInteger(code) && code >= 0) trace.cloudflareCode = code;
@@ -115,23 +133,30 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
             messages: [{ role: 'user', content: prompt }],
             ...(task === 'commentary'
               ? { max_tokens: output[task], temperature: 0 }
-              : { max_completion_tokens: output[task] }),
+              : {
+                  max_completion_tokens: output[task],
+                  chat_template_kwargs: { enable_thinking: false },
+                }),
             stream: false,
           }),
         },
       );
+      if (signal.aborted) {
+        void res.body?.cancel().catch(() => {});
+        return { status: 504 };
+      }
       if (trace) trace.httpStatus = res.status || null;
       if (res.status !== 200) {
         if (trace) {
           trace.reason = 'http_error';
           // An unreadable error body must not erase the known HTTP error.
-          await readBody(res, trace).catch(() => undefined);
+          await readBody(res, signal, trace).catch(() => undefined);
         } else await res.body?.cancel();
         return { status: res.status };
       }
       let data;
       try {
-        data = await readBody(res, trace);
+        data = await readBody(res, signal, trace);
       } catch (error) {
         if (trace)
           trace.reason ??= error instanceof SyntaxError ? 'invalid_json' : networkReason(error);
@@ -144,13 +169,14 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
         if (trace) trace.reason ??= 'unsuccessful';
         return { status: 502 };
       }
-      const outputText = extractText(data.result, task === 'commentary');
+      const tokens = data.result?.usage?.total_tokens;
+      if (trace && Number.isSafeInteger(tokens) && tokens >= 0) trace.totalTokens = tokens;
+      const outputText = extractText(data.result, task === 'commentary', trace);
       if (trace) trace.shape = outputText.shape;
       if ('reason' in outputText) {
         if (trace) trace.reason = outputText.reason;
         return { status: 502 };
       }
-      const tokens = data.result.usage?.total_tokens;
       return {
         status: 200,
         text: outputText.text,
