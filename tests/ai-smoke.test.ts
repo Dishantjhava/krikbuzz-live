@@ -1,0 +1,294 @@
+import { it, expect } from 'vitest';
+import type { Pool } from 'pg';
+import { runSmoke } from '../scripts/ai.ts';
+import { Generation, workersAI, type Task } from '../server/generation.ts';
+
+const guard = '--confirmed-free';
+const single = [guard, '--task=commentary'];
+const canary = 'private-fixture-value';
+const success = (result: unknown) =>
+  Response.json({ success: true, result, errors: [], messages: [{ message: canary }] });
+const line = async () => success({ response: 'Four!' });
+const choices = (content: string) =>
+  success({ choices: [{ message: { role: 'assistant', content } }], usage: null });
+
+type Options = {
+  blocked?: 'cooldown' | 'database' | 'budget';
+  noToken?: boolean;
+  timeout?: number;
+  units?: number;
+};
+// Exercise the real transaction and provider adapter with neither a database nor a network.
+async function check(fake: typeof fetch, options: Options = {}, args = [guard]) {
+  const attempts: Task[] = [],
+    reservations: Task[] = [],
+    lines: string[] = [];
+  let opened = 0,
+    closed = 0,
+    cooldown = false;
+  const client = {
+    async query(sql: string, values: unknown[] = []) {
+      if (sql.includes('SELECT cooldown'))
+        return { rows: [{ ok: options.blocked !== 'cooldown' }] };
+      if (sql.includes('INSERT INTO ai_usage')) {
+        if (options.blocked === 'budget') return { rowCount: 0 };
+        reservations.push(values[0] as Task);
+        return { rowCount: 1 };
+      }
+      if (sql.includes('UPDATE ai_control')) cooldown = true;
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const pool = {
+    connect: async () => {
+      if (options.blocked === 'database') throw Error(canary);
+      return client;
+    },
+    query: client.query,
+  } as unknown as Pool;
+  const ok = await runSmoke(
+    args,
+    () => {
+      opened++;
+      const provider = workersAI(
+        {
+          CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32),
+          CLOUDFLARE_API_TOKEN: options.noToken ? '' : canary,
+        },
+        async (...a) => {
+          attempts.push(reservations.at(-1)!);
+          return fake(...a);
+        },
+      );
+      return {
+        ai: new Generation(pool, provider, options.units ?? 2, options.timeout),
+        close: async () => {
+          closed++;
+        },
+      };
+    },
+    (s) => lines.push(s),
+  );
+  expect(closed).toBe(opened);
+  for (const s of lines) {
+    expect(s.includes(canary)).toBe(false);
+    expect(
+      Object.keys(JSON.parse(s)).every((k) =>
+        [
+          'task',
+          'model',
+          'verdict',
+          'stage',
+          'reason',
+          'httpStatus',
+          'cloudflareCode',
+          'shape',
+          'latencyMs',
+        ].includes(k),
+      ),
+    ).toBe(true);
+  }
+  return { ok, opened, cooldown, attempts, reservations, rows: lines.map((s) => JSON.parse(s)) };
+}
+it('rejects missing, extra, duplicate and unknown flags before even opening the budget', async () => {
+  for (const args of [
+    [],
+    single.slice(1),
+    [guard, '--unknown'],
+    [guard, '--task=ask'],
+    [guard, guard],
+    [...single, guard],
+  ]) {
+    const r = await check(line, {}, args);
+    expect(r).toMatchObject({ ok: false, opened: 0, attempts: [], reservations: [], rows: [] });
+  }
+});
+it('keeps ordered default tasks, both documented model outputs and optional metadata', async () => {
+  let n = 0;
+  const result = await check(async (_, init) => {
+    const input = JSON.parse(String(init!.body));
+    if (++n === 1) return success({ response: 'Four!', usage: { total_tokens: 9 } });
+    if (n === 2) return choices(JSON.stringify({ tool: 'leader', innings: 1 }));
+    const facts = JSON.parse(input.messages[0].content.split('Facts ')[1]);
+    return choices(
+      JSON.stringify({ ids: facts.slice(0, 3).map((f: { id: string }) => f.id), style: 'short' }),
+    );
+  });
+  expect(result.ok).toBe(true);
+  expect(result.attempts).toEqual(['commentary', 'ask', 'summary']);
+  expect(result.reservations).toEqual(result.attempts);
+  expect(result.rows.map((r) => r.shape)).toEqual(['response', 'choices', 'choices']);
+  expect(result.rows.every((r) => r.verdict === 'validated' && r.httpStatus === 200)).toBe(true);
+  const one = await check(line, {}, single);
+  expect(one.ok).toBe(true);
+  expect(one.attempts).toEqual(['commentary']);
+});
+it('distinguishes configuration and database errors, exhausted budget and active cooldown', async () => {
+  for (const blocked of ['database', 'budget', 'cooldown'] as const) {
+    const r = await check(line, { blocked });
+    expect(r).toMatchObject({
+      ok: false,
+      attempts: [],
+      reservations: [],
+      rows: [{ stage: 'admission', reason: blocked, httpStatus: null }],
+    });
+  }
+  const missing = await check(line, { noToken: true });
+  expect(missing).toMatchObject({
+    ok: false,
+    attempts: [],
+    reservations: ['commentary'],
+    rows: [{ reason: 'credential', httpStatus: null }],
+  });
+  const invalid = await check(line, { units: 0 });
+  expect(invalid).toMatchObject({
+    ok: false,
+    attempts: [],
+    reservations: [],
+    rows: [{ reason: 'units' }],
+  });
+  const lines: string[] = [];
+  expect(
+    await runSmoke(
+      single,
+      () => {
+        throw Error(canary);
+      },
+      (s) => lines.push(s),
+    ),
+  ).toBe(false);
+  expect(lines[0]!.includes(canary)).toBe(false);
+  expect(JSON.parse(lines[0]!)).toMatchObject({
+    stage: 'configuration',
+    reason: 'settings',
+    httpStatus: null,
+  });
+});
+it.each([400, 401, 403, 429, 500, 503])(
+  'preserves HTTP %i, never serializes nested errors or headers',
+  async (status) => {
+    const r = await check(async () =>
+      Response.json(
+        {
+          success: false,
+          errors: [{ code: 1001, message: canary, details: { message: canary } }],
+          result: { response: canary },
+        },
+        { status, headers: { 'X-Private': canary } },
+      ),
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      attempts: ['commentary'],
+      reservations: ['commentary'],
+      cooldown: status === 429,
+      rows: [
+        {
+          task: 'commentary',
+          verdict: 'unavailable',
+          httpStatus: status,
+          reason: 'http_error',
+          stage: 'provider',
+          cloudflareCode: 1001,
+        },
+      ],
+    });
+  },
+);
+it('preserves status 200 on unsuccessful envelopes and ignores non-numeric codes', async () => {
+  const r = await check(async () =>
+    Response.json({ success: false, result: null, errors: [{ code: 123, message: canary }] }),
+  );
+  expect(r.rows).toMatchObject([
+    { httpStatus: 200, stage: 'envelope', reason: 'unsuccessful', cloudflareCode: 123 },
+  ]);
+  const bad = await check(async () =>
+    Response.json({ success: true, errors: [{ code: canary }], result: { response: 'Four!' } }),
+  );
+  expect(bad.rows[0].reason).toBe('unsuccessful');
+  expect(bad.rows[0].cloudflareCode).toBeUndefined();
+  const html = await check(async () => new Response(canary, { status: 502 }));
+  expect(html.rows[0]).toMatchObject({ reason: 'http_error', httpStatus: 502 });
+});
+it('distinguishes invalid JSON, wrong shape, missing and empty text, limits and grounding rejection', async () => {
+  for (const [reason, make] of [
+    ['invalid_json', () => new Response(canary)],
+    ['missing_text', () => choices('Four!')],
+    ['missing_text', () => success({})],
+    ['empty_text', () => success({ response: '  ' })],
+    ['text_limit', () => success({ response: 'x'.repeat(1801) })],
+    ['body_limit', () => success({ response: 'x'.repeat(66000) })],
+    ['content_rejected', () => success({ response: 'Caught! ' + canary })],
+  ] as const) {
+    const r = await check(async () => make());
+    expect(r).toMatchObject({
+      ok: false,
+      attempts: ['commentary'],
+      reservations: ['commentary'],
+      rows: [
+        {
+          reason,
+          httpStatus: 200,
+          verdict: reason === 'content_rejected' ? 'rejected' : 'unavailable',
+        },
+      ],
+    });
+  }
+});
+it('keeps an observed 429 and shared cooldown even when the diagnostic body stalls', async () => {
+  const r = await check(
+    async (_, init) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            init!.signal!.addEventListener('abort', () => controller.error(Error(canary)));
+          },
+        }),
+        { status: 429 },
+      ),
+    { timeout: 25 },
+  );
+  expect(r).toMatchObject({
+    ok: false,
+    attempts: ['commentary'],
+    cooldown: true,
+    rows: [{ reason: 'http_error', httpStatus: 429 }],
+  });
+});
+
+it('separates DNS, connection and deadline failures without a retry', async () => {
+  for (const reason of ['dns', 'connection', 'deadline']) {
+    const r = await check(
+      async (_, init) => {
+        if (reason === 'deadline')
+          return new Promise<Response>((_, reject) =>
+            init!.signal!.addEventListener('abort', () => reject(Error(canary))),
+          );
+        throw new Error(canary, {
+          cause: { code: reason === 'dns' ? 'ENOTFOUND' : 'ECONNREFUSED' },
+        });
+      },
+      { timeout: 25 },
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      attempts: ['commentary'],
+      reservations: ['commentary'],
+      rows: [{ reason, stage: 'transport', httpStatus: null }],
+    });
+  }
+});
+it('rejects a wrong scorebook operation and skips the recap', async () => {
+  let n = 0;
+  const r = await check(async () =>
+    ++n === 1 ? line() : choices(JSON.stringify({ tool: 'score', innings: 1 })),
+  );
+  expect(r.attempts).toEqual(['commentary', 'ask']);
+  expect(r.rows[1]).toMatchObject({
+    verdict: 'rejected',
+    reason: 'content_rejected',
+    shape: 'choices',
+  });
+  expect(r.ok).toBe(false);
+});

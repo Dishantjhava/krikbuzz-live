@@ -1,23 +1,45 @@
 import { Pool } from 'pg';
 import { localConfig } from '../server/database.ts';
-import { Generation, workersAI, models, type Task } from '../server/generation.ts';
+import {
+  Generation,
+  workersAI,
+  models,
+  stages,
+  type Diagnostic,
+  type Task,
+} from '../server/generation.ts';
 import { lineTask } from '../server/commentary.ts';
 import { askTask } from '../server/ask.ts';
 import { summaryTask } from '../server/recaps.ts';
 import { deliver, newMatch } from '../shared/scoring.ts';
 
-async function smoke() {
-  if (process.argv.slice(2).join(' ') !== '--confirmed-free') return false;
+function openLocal() {
   const pool = new Pool({ connectionString: localConfig().url, connectionTimeoutMillis: 4000 });
   pool.on('error', () => {
     process.exitCode = 1;
   });
+  const ai = new Generation(
+    pool,
+    workersAI(process.env),
+    Number(process.env.AI_GENERATION_UNITS ?? 20),
+  );
+  return { ai, close: () => pool.end() };
+}
+
+export async function runSmoke(
+  args: string[],
+  open = openLocal,
+  write: (s: string) => void = console.log,
+) {
+  if (
+    args[0] !== '--confirmed-free' ||
+    args.length > 2 ||
+    (args.length === 2 && args[1] !== '--task=commentary')
+  )
+    return false;
+  const tasks: Task[] = args.length === 2 ? ['commentary'] : ['commentary', 'ask', 'summary'];
+  let session: ReturnType<typeof openLocal> | undefined;
   try {
-    const ai = new Generation(
-      pool,
-      workersAI(process.env),
-      Number(process.env.AI_GENERATION_UNITS ?? 20),
-    );
     const balls = [];
     let match = newMatch();
     for (const value of [4, ...Array<'W'>(10).fill('W')] as const) {
@@ -37,24 +59,42 @@ async function smoke() {
         ended: true,
       }),
     };
-    for (const task of Object.keys(specs) as Task[]) {
+
+    for (const task of tasks) {
       const start = performance.now();
-      const { text, tokens } = await ai.call(task, specs[task].prompt);
-      const verdict = !text ? 'unavailable' : specs[task].validate(text) ? 'validated' : 'rejected';
-      console.log(
+      const trace: Diagnostic = { httpStatus: null };
+      let verdict: 'unavailable' | 'rejected' | 'validated' = 'unavailable';
+      try {
+        session ??= open();
+        const response = await session.ai.call(task, specs[task].prompt, trace);
+        if (response.text) {
+          const ok = !!specs[task].validate(response.text);
+          verdict = ok ? 'validated' : 'rejected';
+          trace.reason = ok ? 'accepted' : 'content_rejected';
+        }
+      } catch {
+        trace.reason = session ? 'internal' : 'settings';
+      }
+      const reason = trace.reason ?? 'internal';
+      write(
         JSON.stringify({
           task,
           model: models[task],
           verdict,
-          tokens,
           latencyMs: Math.round(performance.now() - start),
+          stage: stages[reason],
+          reason,
+          httpStatus: trace.httpStatus,
+          cloudflareCode: trace.cloudflareCode,
+          shape: trace.shape,
         }),
       );
       if (verdict !== 'validated') return false;
     }
     return true;
   } finally {
-    await pool.end();
+    await session?.close();
   }
 }
-if (!(await smoke().catch(() => false))) process.exitCode = 1;
+if (import.meta.main && !(await runSmoke(process.argv.slice(2)).catch(() => false)))
+  process.exitCode = 1;

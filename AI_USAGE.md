@@ -149,3 +149,9 @@ Codex wired the final score trigger, verified fact selection, history selector a
 Codex extended the existing independent-process harness, added offline fixture timing, smoke tooling and a bounded recovery breakdown, and checked the public Cloudflare documentation. The benchmark uses deterministic delays. All live generation candidates remain unverified. No billing-sensitive smoke was run. The design references remain outside Git. The optional recovery breakdown uses only validated replay events, separates rounds and innings and suppresses partial ranges. Human review, live billing approval and public-link validation are separate steps.
 
 The mixed run matched 10,000 score callbacks and 10,000 commentary observations from 200 fixture lines. Fault recovery without a final hint took 1,734.64 ms. The 127-test Vitest run passed. I added a browser regression after the first full run to check that late line updates preserve keyboard focus, reading position and reload behavior at 320 px. No screenshots or raw provider content are staged.
+
+## Day 4 · Smoke diagnostics
+
+Dishant reported a single unavailable commentary result. Codex inspected the committed adapter, public model schemas and local aggregate reservations. The ledger is consistent with one commentary attempt and cannot establish an HTTP outcome. Added CLI-only diagnostics and a guarded commentary filter. Verification used synthetic fetch responses and an in-memory budget. A stalled error-body test caught a possible loss of the 429 cooldown in the new diagnostic path. The original failure remains undiagnosed. No live inference or quota reset was performed during diagnosis.
+
+Separate follow-ups remain open for Australia's wickets taken versus wickets lost, the 1,734.64 ms suppressed score notification and the 768 px highlight number wrapping.

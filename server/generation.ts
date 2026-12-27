@@ -9,19 +9,90 @@ export type Task = keyof typeof models;
 export const version = 'scorebook-v1';
 const output = { commentary: 48, ask: 120, summary: 220 };
 export type Reply = { status: number; text?: string; tokens?: number };
+// Optional, local to one CLI attempt. Only constant categories and validated numbers
+// cross this boundary. HTTP responses to fans never include this object.
+export const stages = {
+  settings: 'configuration',
+  model: 'configuration',
+  account: 'configuration',
+  credential: 'configuration',
+  units: 'configuration',
+  input_limit: 'admission',
+  busy: 'admission',
+  database: 'admission',
+  budget: 'admission',
+  cooldown: 'admission',
+  dns: 'transport',
+  connection: 'transport',
+  deadline: 'transport',
+  http_error: 'provider',
+  invalid_json: 'envelope',
+  unsuccessful: 'envelope',
+  body_limit: 'envelope',
+  missing_text: 'output',
+  empty_text: 'output',
+  text_limit: 'output',
+  content_rejected: 'validation',
+  accepted: 'validation',
+  internal: 'local',
+} as const;
+export type Diagnostic = {
+  reason?: keyof typeof stages;
+  httpStatus: number | null;
+  cloudflareCode?: number;
+  shape?: 'response' | 'choices' | 'other' | 'none';
+};
+
+function networkReason(error: unknown) {
+  const e = error as { cause?: { code?: unknown }; code?: unknown } | undefined;
+  const code = e?.cause?.code ?? e?.code;
+  return code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'dns' : 'connection';
+}
+
+// Bound the diagnostic read even for chunked or compressed error responses.
+async function diagnosticBody(res: Response, trace: Diagnostic) {
+  const reader = res.body?.getReader();
+  let length = 0,
+    raw = '';
+  const decoder = new TextDecoder();
+  if (reader)
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > 65536) {
+        void reader.cancel().catch(() => {});
+        if (res.status === 200) trace.reason = 'body_limit';
+        return;
+      }
+      raw += decoder.decode(value, { stream: true });
+    }
+  const body = JSON.parse(raw + decoder.decode());
+  const code = Array.isArray(body?.errors) ? body.errors[0]?.code : undefined;
+  if (Number.isSafeInteger(code) && code >= 0) trace.cloudflareCode = code;
+  return body;
+}
 export type Provider = {
   source: 'Workers AI' | 'Fixture';
-  run: (task: Task, prompt: string, signal: AbortSignal) => Promise<Reply>;
+  run: (task: Task, prompt: string, signal: AbortSignal, trace?: Diagnostic) => Promise<Reply>;
 };
 export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
   return {
     source: 'Workers AI',
-    async run(task, prompt, signal) {
+    async run(task, prompt, signal, trace) {
       const id = env.CLOUDFLARE_ACCOUNT_ID,
         secret = env.CLOUDFLARE_API_TOKEN;
       const model = env['AI_' + task.toUpperCase() + '_MODEL'] ?? models[task];
-      if (model !== models[task] || !id || !/^[a-f0-9]{32}$/i.test(id) || !secret)
+      if (model !== models[task] || !id || !/^[a-f0-9]{32}$/i.test(id) || !secret) {
+        if (trace)
+          trace.reason =
+            model !== models[task]
+              ? 'model'
+              : !id || !/^[a-f0-9]{32}$/i.test(id)
+                ? 'account'
+                : 'credential';
         return { status: 0 };
+      }
       const res = await request(
         'https://api.cloudflare.com/client/v4/accounts/' + id + '/ai/run/' + model,
         {
@@ -38,18 +109,45 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
           }),
         },
       );
+      if (trace) trace.httpStatus = res.status || null;
       if (res.status !== 200) {
-        await res.body?.cancel();
+        if (trace) {
+          trace.reason = 'http_error';
+          // An unreadable error body must not erase the known HTTP error.
+          await diagnosticBody(res, trace).catch(() => undefined);
+        } else await res.body?.cancel();
         return { status: res.status };
       }
-      const data = await res.json();
+      let data;
+      try {
+        data = trace ? await diagnosticBody(res, trace) : await res.json();
+      } catch (error) {
+        if (trace)
+          trace.reason ??= error instanceof SyntaxError ? 'invalid_json' : networkReason(error);
+        return { status: 502 };
+      }
       if (
         data?.success !== true ||
         (data.errors !== undefined && (!Array.isArray(data.errors) || data.errors.length))
-      )
+      ) {
+        if (trace) trace.reason ??= 'unsuccessful';
         return { status: 502 };
+      }
       const value = data.result;
       const text = task === 'commentary' ? value?.response : value?.choices?.[0]?.message?.content;
+      if (trace) {
+        trace.shape =
+          value == null
+            ? 'none'
+            : typeof value.response === 'string'
+              ? 'response'
+              : Array.isArray(value.choices)
+                ? 'choices'
+                : 'other';
+        if (typeof text !== 'string') trace.reason = 'missing_text';
+        else if (text.length > 1800) trace.reason = 'text_limit';
+        else if (!text.trim()) trace.reason = 'empty_text';
+      }
       const tokens = value?.usage?.total_tokens;
       return {
         status: 200,
@@ -68,12 +166,22 @@ export class Generation {
     private daily = 20,
     private timeout = 4000,
   ) {}
-  async call(task: Task, input: string) {
+  async call(task: Task, input: string, trace?: Diagnostic) {
     const prompt = version + '\n' + input;
     const reserve = Buffer.byteLength(prompt) + 256 + output[task];
-    if (reserve > 4096 || !Number.isSafeInteger(this.daily) || this.daily < 1 || this.daily > 10000)
+    if (
+      reserve > 4096 ||
+      !Number.isSafeInteger(this.daily) ||
+      this.daily < 1 ||
+      this.daily > 10000
+    ) {
+      if (trace) trace.reason = reserve > 4096 ? 'input_limit' : 'units';
       return { status: 503 };
-    if (this.busy[task] >= (task === 'ask' ? 3 : 1)) return { status: 429 };
+    }
+    if (this.busy[task] >= (task === 'ask' ? 3 : 1)) {
+      if (trace) trace.reason = 'busy';
+      return { status: 429 };
+    }
     this.busy[task]++;
     try {
       const cap = this.daily * { ask: 2, summary: 1, commentary: 4 }[task];
@@ -81,7 +189,10 @@ export class Generation {
         const gate = await db.query(
           'SELECT cooldown<=clock_timestamp() AS ok FROM ai_control FOR UPDATE',
         );
-        if (!gate.rows[0]?.ok) return false;
+        if (!gate.rows[0]?.ok) {
+          if (trace) trace.reason = gate.rows[0] ? 'cooldown' : 'database';
+          return false;
+        }
         return !!(
           await db.query(
             `INSERT INTO ai_usage(day,task,reserved,calls)
@@ -92,21 +203,29 @@ export class Generation {
           )
         ).rowCount;
       });
-      if (!ok) return { status: 503 };
+      if (!ok) {
+        if (trace) trace.reason ??= 'budget';
+        return { status: 503 };
+      }
       this.counts[task]++;
       const controller = new AbortController();
       let timer: NodeJS.Timeout | undefined;
       let response: Reply;
       try {
         response = await Promise.race([
-          this.provider.run(task, prompt, controller.signal),
+          this.provider.run(task, prompt, controller.signal, trace),
           new Promise<Reply>((resolve) => {
             timer = setTimeout(() => {
+              // Reading an optional error code must not undo an observed rate limit.
+              if (trace) trace.reason ??= 'deadline';
+              resolve({ status: trace?.httpStatus === 429 ? 429 : 504 });
               controller.abort();
-              resolve({ status: 504 });
             }, this.timeout);
           }),
         ]);
+      } catch (error) {
+        if (trace) trace.reason ??= networkReason(error);
+        throw error;
       } finally {
         clearTimeout(timer);
       }
@@ -121,6 +240,7 @@ export class Generation {
       }
       return response;
     } catch {
+      if (trace) trace.reason ??= 'database';
       this.counts.errors++;
       return { status: 503 };
     } finally {
