@@ -143,3 +143,9 @@ Codex used the supplied mobile and desktop layouts as references, wired React to
 ## Day 4 · Innings replay
 
 Codex wired the final score trigger, verified fact selection, history selector and linked evidence. Tests cover the exact finish without a successor, a stale lease, replay after rollover, malformed ID lists and provider failure. A deterministic provider selected test IDs. Genuine model quality and latency remain unmeasured.
+
+## Day 4 · Integration and review
+
+Codex extended the existing independent-process harness, added offline fixture timing, smoke tooling and a bounded recovery breakdown, and checked the public Cloudflare documentation. The benchmark uses deterministic delays. All live generation candidates remain unverified. No billing-sensitive smoke was run. The design references remain outside Git. The optional recovery breakdown uses only validated replay events, separates rounds and innings and suppresses partial ranges. Human review, live billing approval and public-link validation are separate steps.
+
+The mixed run matched 10,000 score callbacks and 10,000 commentary observations from 200 fixture lines. Fault recovery without a final hint took 1,734.64 ms. The 127-test Vitest run passed. I added a browser regression after the first full run to check that late line updates preserve keyboard focus, reading position and reload behavior at 320 px. No screenshots or raw provider content are staged.

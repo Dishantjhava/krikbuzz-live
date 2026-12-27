@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Snapshot } from '../shared/cricket.ts';
+import type { Ball, Snapshot } from '../shared/cricket.ts';
 import { applyBall, Gap, retryDelay, socketUrl } from './stream.ts';
 import { newer, type Board } from '../shared/standings.ts';
 
@@ -7,6 +7,7 @@ export type Status = 'Connecting' | 'Catching up' | 'Live' | 'Reconnecting' | 'O
 type View = { match?: Snapshot; status: Status; recovered: number };
 
 export function useMatch() {
+  const [missed, remember] = useState<Ball[]>([]);
   const [board, setBoard] = useState<Board>();
   const [view, setView] = useState<View>({ status: 'Connecting', recovered: 0 });
   const [retry, setRetry] = useState<() => void>(() => () => {});
@@ -20,6 +21,8 @@ export function useMatch() {
     let failures = 0,
       recovered = 0;
     let catching = false;
+    let previouslyLive = false;
+    const recoveredBalls: Ball[] = [];
     let hiddenAt = 0;
     let lastActivity = Date.now();
 
@@ -80,6 +83,9 @@ export function useMatch() {
           applied = demo;
           snapshotNeeded = false;
           recovered = 0;
+          recoveredBalls.length = 0;
+          previouslyLive = false;
+          remember([]);
           show('Connecting');
         } catch {
           if (!request.signal.aborted) again(true);
@@ -130,6 +136,11 @@ export function useMatch() {
               failures = 0;
             }, 5000);
             const count = recovered;
+            // Never present a suffix of a long recovery as the whole interval.
+            if (count && previouslyLive)
+              remember(count === recoveredBalls.length ? recoveredBalls.slice() : []);
+            previouslyLive = true;
+            recoveredBalls.length = 0;
             recovered = 0;
             show('Live', count);
             clearTimeout(confirmation);
@@ -147,6 +158,7 @@ export function useMatch() {
           // Keep only the latest state and publish one render at the sync marker.
           if (catching) {
             recovered++;
+            if (previouslyLive && recovered <= 128) recoveredBalls.push(next.recent.at(-1)!);
             if (recovered % 32 === 0) watchdog();
           } else {
             setView((v) => ({ ...v, match: next }));
@@ -197,5 +209,5 @@ export function useMatch() {
       document.removeEventListener('visibilitychange', visibility);
     };
   }, []);
-  return { ...view, retry, board };
+  return { ...view, retry, board, missed };
 }

@@ -145,7 +145,7 @@ export function correct(c: ReturnType<typeof compare>) {
 }
 
 export async function rig(
-  mode: 'live' | 'faults' | 'capacity' | 'day3' | 'checkpoint',
+  mode: 'live' | 'faults' | 'capacity' | 'day3' | 'checkpoint' | 'ai',
   urls?: { subscriber: string; publisher: string },
 ) {
   const { url } = localConfig();
@@ -242,7 +242,7 @@ export async function rig(
     await Promise.all(group.map((c, i) => c.connect(address(offset + i))));
   }
   async function tick() {
-    if (mode === 'live' || mode === 'day3') throw Error('Manual ticks disabled');
+    if (mode === 'live' || mode === 'day3' || mode === 'ai') throw Error('Manual ticks disabled');
     await db.pool.query('UPDATE matches SET next_due=now()');
     const ball = await advance(db.pool);
     if (!ball) throw Error('No committed ball');

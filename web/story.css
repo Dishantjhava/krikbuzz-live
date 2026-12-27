@@ -1,3 +1,21 @@
+.away {
+  padding: 16px 20px;
+  line-height: 1.6;
+}
+.away h2 {
+  font-size: 16px;
+}
+.away summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+.away strong {
+  color: var(--blue);
+}
+.away p {
+  border-top: 1px solid var(--line);
+  padding-block: 6px;
+}
 .story {
   color: #0b254b;
   display: grid;

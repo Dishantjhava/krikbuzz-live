@@ -252,3 +252,38 @@ The maximum generation gap was 2,644 ms ending at sequence 24. The worst correct
 Eight test accounts posted in six waves. Eight healthy chat readers received all 288 expected deliveries of 36 approved messages in order. The ninth chat socket had a simulated 65,536-byte outgoing buffer after synchronization. It was disconnected while healthy streams continued. The test also verifies skipped messages never enter the public log. Controlled proxy outages, termination, handoff and lost hints are covered separately by [gateway tests](tests/chat-live.test.ts).
 
 These timings end at Node callbacks or decoded HTTP responses. They exclude browser painting, external network latency and real inference cost. The request budget limits requests rather than neurons. Measure provider availability and quality with permission and known quota, then test transport, history growth, admission contention and delivery fan-out externally. This bounded experiment cannot establish capacity for 100,000 fans.
+
+## Day 4 · Model budget estimates
+
+Cloudflare lists [Granite](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/) and [Gemma](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/). The [Workers AI price table](https://developers.cloudflare.com/workers-ai/platform/pricing/) lists a shared 10,000-neuron daily allocation. Paid overage is $0.011 per thousand neurons. Check current prices and account usage before enabling a demo.
+
+| Candidate           | USD per million input / output tokens | Neurons per million input / output |
+| ------------------- | ------------------------------------- | ---------------------------------- |
+| Granite 4.0 H Micro | 0.017 / 0.112                         | 1,542 / 10,158                     |
+| Gemma 4 26B A4B IT  | 0.100 / 0.300                         | 9,091 / 27,273                     |
+
+One match at exactly 2.5 seconds gives 34,560 deliveries per day. At an illustrative 100 input and 20 output tokens per call, uninterrupted Granite commentary would need about 12,350 neurons or $0.136 at list rates before any allowance. At an illustrative 250 input and 64 output tokens, each Gemma request would need about 4.02 neurons or $0.000044. For the default 80 commentary, 40 Ask and 20 recap reservations this example works out to about 270 neurons in total, before moderation, retries charged as separate calls and other account activity. Actual template overhead, output length, failed requests and pricing may differ. These are estimates with zero live generation samples. The default cap can cover at most 80 of 34,560 daily balls, approximately 0.23%. Continuous genuine AI coverage is unproven and exceeds the free allocation under the example.
+
+### How to interpret the offline mixed test
+
+The two Node processes run independent score gateways and share Redis and PostgreSQL. Five plain, five v1 and forty v2 clients connect before simulation. Another 50 EventSource readers inspect commentary. The driver verifies the full content and sequence of every ball against PostgreSQL. It also checks persisted fixture lines, question scope, submitted picks, awards, board versions and approved chat callbacks. One extra chat client has its buffered byte count forced high. This specifically tests the backpressure policy.
+
+The clock starts at the PostgreSQL generation timestamp inside the scoring transaction. The end is entry to the Node WebSocket message callback. The harness records both raw elapsed times and times aligned to the closest low-round-trip clock calibration. It includes a conservative margin for timestamp rounding, clock spread and network uncertainty. An individual miss fails acceptance. Gaps use consecutive generation timestamps. Browser paint and public network travel are outside this local measurement. Ask timing includes the HTTP response body. Pool checkout includes opening connections. A quarter-second sample can miss a brief queue peak. The fault run separately measures reconnect initiation to the last replay callback, then suppresses a final Redis hint in an isolated test schema and times recovery from immediately before generation.
+
+### Recorded Day 4 results
+
+[Mixed traffic report](benchmarks/ai/ai-20261227011555413.json) · Windows, Node 24.14.1, PostgreSQL 17.12, Redis 7.4.12, loopback. The local run lasted 515.11 seconds. All 200 generated rows were acknowledged. Both gateways had 25 score viewers each, with two Redis subscriptions in total. All 10,000 callbacks matched and applied once. Missing, duplicate, misordered and mismatched messages were all zero. The maximum of 199 generation gaps was 2,672 ms at sequence 67.
+
+| Metric, ms                | Samples | Median |    P95 |    P99 |    Max |
+| ------------------------- | ------: | -----: | -----: | -----: | -----: |
+| Raw live score            |  10,000 |  70.93 | 134.57 | 165.43 | 231.10 |
+| Clock-adjusted live score |  10,000 |  71.06 | 133.51 | 166.94 | 230.93 |
+| Gateway A pool checkout   |  20,879 |   0.14 |   0.29 |  26.91 | 104.10 |
+| Gateway B pool checkout   |  20,758 |   0.14 |   0.27 |  22.24 | 103.35 |
+| Ask with fixture          |      40 | 560.16 | 599.98 | 632.22 | 632.22 |
+
+All live receipts passed the one-second gate including the 5.19 ms clock margin. Both pools peaked at ten connections. Sampled pending work peaked at two generation jobs and one settlement. The 350 ms commentary fixture produced 200 shared lines, verified by 50 readers for 10,000 matches. One 700 ms recap and 40 correct 450 ms Ask calls used fixtures. There were zero scorebook fallbacks among the 201 background jobs and zero real generation calls. Eight readers received 1,920 of 1,920 approved chat callbacks, with 40 denied and 40 unavailable requests excluded. The extra 65,536-byte slow reader closed. The audit checked 248 picks, 240 awards, eight still pending and 1,280 board frames.
+
+[Separate recovery report](benchmarks/ai/ai-faults-20261227013206998.json) · A fan switched from A to B after sequence 1 and received through 3 in 16.89 ms. With the sequence 4 hint suppressed, the last callback arrived 1,734.64 ms after the start of the forced tick, with no successor. This exceeds one second during the fault and reflects the two-second reconciliation interval. All eight expected receipts across two fans matched. The abandoned line was reclaimed, its old write rejected and its replacement readable on both gateways with one fixture call. Both reports verified isolated resource cleanup. Their source digests differ because the fault script was added separately during the mixed trial. Both record the pre-commit revision and the uncommitted harness.
+
+The offline generation suite also injects invalid envelopes, fabricated claims, a timeout at 30 ms, simultaneous quota competition and a provider 429. The short deadline is a test setting. Production uses four seconds. These are correctness trials and are excluded from the healthy latency distribution.

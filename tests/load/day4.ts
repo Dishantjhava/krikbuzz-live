@@ -5,7 +5,9 @@ import { watchChat, sendChat } from './chat.ts';
 import { distribution } from './metrics.ts';
 import type { Board } from '../../shared/standings.ts';
 
-await lab('chat', async (r, out) => {
+import { monitorAI } from './ai.ts';
+const mixed = process.argv.includes('--ai');
+await lab(mixed ? 'ai' : 'chat', async (r, out) => {
   const t = new Traffic(r);
   await t.signup(8);
   const boards: Board[][] = [];
@@ -41,6 +43,7 @@ await lab('chat', async (r, out) => {
     await t.burst(8, target);
   }
   await predict();
+  const ai = mixed ? await monitorAI(t) : undefined;
   const timings: number[] = [],
     delayed: number[] = [],
     deny: number[] = [],
@@ -72,7 +75,7 @@ await lab('chat', async (r, out) => {
       if (seq < next) return;
       next += 5;
       tasks.push(
-        Promise.all([wave(seq), predict()]).then(
+        Promise.all([wave(seq), predict(), ai?.ask(seq)]).then(
           () => {},
           () => {
             errors++;
@@ -80,9 +83,10 @@ await lab('chat', async (r, out) => {
         ),
       );
     },
-    30,
+    mixed ? 200 : 30,
   );
   await Promise.all(tasks);
+  if (ai) await ai.verify(out, result.history);
   const oracle = await audit(t, result.history);
   for (const viewer of boards) for (const board of viewer) verifyBoard(board, oracle);
   const healthy: number[] = [],
@@ -124,13 +128,17 @@ await lab('chat', async (r, out) => {
   requireCheck(
     result.valid &&
       !errors &&
-      sent.size === 36 &&
-      durable === 36 &&
-      deny.length === 6 &&
-      outage.length === 6 &&
+      sent.size === (mixed ? 240 : 36) &&
+      durable === sent.size &&
+      deny.length === (mixed ? 40 : 6) &&
+      outage.length === deny.length &&
       slowClosed &&
       oracle.summary.awards > 0 &&
-      boards.every((list) => list.at(-1)?.version === oracle.summary.completed),
+      boards.every((list) => {
+        const round = result.history.at(-1)!.round;
+        const version = [...oracle.boards.keys()].filter((k) => k.startsWith(round + '/')).length;
+        return list.at(-1)?.round === round && list.at(-1)?.version === version;
+      }),
     'Mixed chat acceptance',
   );
 });

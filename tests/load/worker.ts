@@ -10,17 +10,28 @@ import { settleNext, startSettlement } from '../../server/settlement.ts';
 import { probe } from './probe.ts';
 import { testModerate } from '../chat-fixture.ts';
 import { ChatHub } from '../../server/chat-live.ts';
+import { Generation } from '../../server/generation.ts';
+import { startWriter } from '../../server/commentary.ts';
+import { fixture } from './ai.ts';
 
 const schema = process.env.LOAD_SCHEMA ?? '';
 if (!process.send || !/^test_[a-f0-9]{32}$/.test(schema)) throw Error('Missing isolated schema');
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  options: '-c search_path=' + schema,
+  options:
+    '-c search_path=' + schema + (process.env.LOAD_MODE === 'ai' ? ' -c krikbuzz.generate=on' : ''),
   connectionTimeoutMillis: 5000,
 });
 const mode = process.env.LOAD_MODE;
-const samples = mode === 'day3' || mode === 'checkpoint' ? probe(pool) : undefined;
-const app = await createApi(pool, process.env.JWT_SECRET!, { moderate: testModerate, daily: 1000 });
+const samples = mode === 'day3' || mode === 'ai' || mode === 'checkpoint' ? probe(pool) : undefined;
+const ai = mode === 'ai' ? new Generation(pool, fixture, 100) : undefined;
+const app = await createApi(
+  pool,
+  process.env.JWT_SECRET!,
+  { moderate: testModerate, daily: 1000 },
+  ai,
+);
+const stopWriter = ai ? startWriter(ai) : async () => {};
 const prefix = (mode === 'browser' ? 'browser:' : 'load:') + schema;
 installGateway(app, pool, { prefix });
 const address = await app.listen({ host: '127.0.0.1', port: 0 });
@@ -37,13 +48,13 @@ if (mode === 'checkpoint')
     if (msg === 'page') process.send?.({ signal: String(await settleNext(pool)) });
   });
 const stopSimulator =
-  mode === 'live' || mode === 'day3'
+  mode === 'live' || mode === 'day3' || mode === 'ai'
     ? startSimulator(pool, () => {
         process.exitCode = 1;
       })
     : async () => {};
 const metrics = measure();
-if (mode === 'day3')
+if (mode === 'day3' || mode === 'ai')
   process.on('message', (message) => {
     if (message !== 'slowChat') return;
     const join = ChatHub.prototype.join;
@@ -98,7 +109,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   clearInterval(timer);
-  await Promise.all([stopOutbox(), stopSettlement(), stopSimulator(), app.close()]);
+  await Promise.all([stopWriter(), stopOutbox(), stopSettlement(), stopSimulator(), app.close()]);
   publisher.close();
   await pool.end();
   if (process.connected) process.disconnect();

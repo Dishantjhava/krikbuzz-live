@@ -19,6 +19,7 @@ import { transaction } from '../server/database.ts';
 import { testModerate } from './chat-fixture.ts';
 
 type Demo = {
+  completeLines: () => Promise<void>;
   seedChat: () => Promise<void>;
   secondGateway: () => Promise<string>;
   seedPicks: (count: number) => Promise<void>;
@@ -136,6 +137,13 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
         },
         url,
         play,
+        completeLines: async () => {
+          // The delayed fixture upgrades rows above a fan reading earlier deliveries.
+          await db.pool.query(`UPDATE ai_work w SET source='Fixture',state='ready',
+            result=to_jsonb((b.event->>'bowler') || ' to ' || (b.event->>'batter') || ' — A single!')
+            FROM balls b WHERE b.match_id=w.match_id AND b.seq=w.seq AND w.task='commentary'
+            AND w.seq BETWEEN 39 AND 54`);
+        },
         restart,
         subscriptions,
         backfill,
@@ -190,6 +198,27 @@ withMatch(
   },
 );
 
+withMatch(
+  'separates recovered runs across innings and rounds without inferring a partial range',
+  async ({ page, demo, context }) => {
+    await page.goto(demo.url);
+    await expect(page.locator('.badge')).toHaveText('Live');
+    await context.setOffline(true);
+    await expect(page.locator('.badge')).toHaveText('Offline');
+    await demo.play(...Array<'W'>(9).fill('W'), 'Wd', ...Array<'W'>(10).fill('W'), 4);
+    await context.setOffline(false);
+    await expect(page.locator('.away summary')).toHaveCount(3);
+    await expect(page.locator('.away summary').nth(1)).toContainText(
+      'Innings 2 · 1 run · 10 wickets',
+    );
+    await page.locator('.away summary').nth(1).click();
+    await expect(page.locator('.away details[open] p')).toHaveCount(11);
+    await expect(page.locator('.away details[open] p').first()).toContainText('Wide');
+    await expect(page.locator('.away summary').last()).toContainText(
+      'Round 2 · Innings 1 · 4 runs',
+    );
+  },
+);
 withMatch(
   'three innings highlights survive refresh, chase and round reset',
   async ({ demo, page }) => {
@@ -262,6 +291,61 @@ withMatch(
     await expect(page.locator('.ask-card')).toContainText('legal balls');
     await page.getByRole('button', { name: 'Show the balls' }).click();
     await expect(page.locator('.proof')).toContainText('legal balls');
+  },
+);
+
+withMatch(
+  'question retry stays keyboard accessible and does not replace live scoring',
+  async ({ page, demo }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.route(
+      '**/ask?evidence=1',
+      (route) => route.fulfill({ status: 503, json: { error: 'Assistant unavailable.' } }),
+      { times: 1 },
+    );
+    await page.goto(demo.url);
+    const field = page.getByLabel('Match question');
+    await field.focus();
+    await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();
+    await field.fill('Suryakumar Yadav runs');
+    await field.press('Enter');
+    await expect(page.locator('.ask-card')).toContainText('Assistant unavailable');
+    await demo.play(4);
+    await expect(page.locator('.total')).toContainText('61/1');
+    const retry = page.getByRole('button', { name: 'Retry', exact: true });
+    await retry.focus();
+    await retry.press('Enter');
+    const link = page.getByRole('button', { name: 'Show the balls' });
+    await expect(link).toBeVisible();
+    await link.press('Enter');
+    await expect(page.locator('.proof')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Back to live' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.hero')).toBeFocused();
+  },
+);
+
+withMatch(
+  'late commentary preserves focus and the reading anchor and returns after reload',
+  async ({ page, demo }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.goto(demo.url + '#deliveries');
+    await expect(page.locator('.feed li')).toHaveCount(55);
+    const row = page.locator('.feed [data-seq="18"]');
+    const filter = page.getByLabel('Filter deliveries');
+    await filter.focus();
+    await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const top = (await row.boundingBox())!.y;
+    const line = page.locator('.feed [data-seq="54"]');
+    await expect(line).toContainText('Scorebook');
+    await demo.completeLines();
+    await expect(line).toContainText('Fixture');
+    await expect(filter).toBeFocused();
+    expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThan(2);
+    await page.reload();
+    await expect(line).toContainText('A single!');
+    await expect(line).toHaveCount(1);
   },
 );
 

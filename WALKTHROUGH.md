@@ -342,3 +342,19 @@ I used AI assistance to develop the adapter, stress cases and recovery tests. Th
 3. **Why serialize chat commits?** Allocations can complete out of order. A transactional per-match counter prevents readers skipping a lower sequence still in progress. Approval happens before the lock.
 4. **Can retries double-post?** [The API](server/chat.ts) checks the account, match and key again under the lock. The browser renders only committed history and contiguous frames. After an uncertain response the fan chooses whether to retry. The client never automatically resends.
 5. **What breaks first at 100,000 fans?** For writers test inference capacity, cost, the shared reservation row and per-match contention. For viewers test egress, replay reads, buffer memory and event-loop delay. One subscriber per active gateway and room reduces Redis work. Delivery still requires one write per reader.
+
+## Day 4 · Show the evidence
+
+Start as a guest. Disconnect the browser while the simulator continues, reconnect, then expand the recovered interval. Ask which over cost Australia the most. Show the difference between a legal position and a delivery sequence on a wide. Inspect the over while another ball arrives. Return to live and ask about speed. The honest answer is that the simulator never measured it. At the break, follow each highlight back to a frozen innings. Distinguish Scorebook, Fixture and validated Workers AI.
+
+For a 20-minute walkthrough, budget three minutes for the fan journey, four for the score transaction and replay, three for predictions and standings, three for chat safety, four for model boundaries and evidence, and three for measurements, AI assistance and limitations. Judge against the competition rubric separately from internal milestone numbers.
+
+1. **Why can a model outage leave the feed live?** The ball, outbox and work item commit together. Only the worker waits on generation. The scorebook is immediate.
+2. **What stops an old response from winning?** The writer updates only an unexpired claim. A process crash may repeat a call, but one row owns the accepted line.
+3. **How do you prevent a believable wrong answer?** Require agreement on the full question and typed plan. The server computes all runs, wickets and names from a verified book. A refusal is preferable to guessing.
+4. **Why can a wide end the chase?** It adds a team run without advancing the legal count. A final score trigger freezes the target crossing immediately.
+5. **What does a local load test miss?** It exercises real storage, sockets and independent gateways. The external model, mobile radio, public TLS proxy and regional latency still need separate verification.
+
+### After Day 5 implementation
+
+Schedule the cross-product polish pass before submission. Compare the public release candidate with the competition brief on a real phone, verify guest and signed-in flows, reconnect across boundaries, all five tabs, accessibility, error handling, budgets and evidence links. Capture comparable before and after screenshots and rerun acceptance checks. Keep deployment and publishing subject to owner review.

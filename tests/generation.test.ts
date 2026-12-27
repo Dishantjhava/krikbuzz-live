@@ -1,0 +1,123 @@
+import { expect, it } from 'vitest';
+import { setTimeout as delay } from 'node:timers/promises';
+import { workersAI, Generation, models, type Provider } from '../server/generation.ts';
+import { testDatabase } from './db.ts';
+import { play } from './overs.ts';
+import { processOne } from '../server/commentary.ts';
+
+it('uses bounded non-streaming model-specific requests and rejects mismatched envelopes without network', async () => {
+  const env = { CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32), CLOUDFLARE_API_TOKEN: 'synthetic' };
+  const signal = new AbortController().signal;
+  for (const task of ['commentary', 'ask', 'summary'] as const) {
+    const fake: typeof fetch = async (url, params) => {
+      expect(String(url).endsWith('/ai/run/' + models[task])).toBe(true);
+      expect(params?.redirect).toBe('error');
+      const body = JSON.parse(String(params?.body));
+      expect(body.stream).toBe(false);
+      expect(body.messages).toEqual([{ role: 'user', content: 'synthetic' }]);
+      expect(
+        body[task === 'commentary' ? 'max_tokens' : 'max_completion_tokens'],
+      ).toBeLessThanOrEqual(220);
+      const result =
+        task === 'commentary'
+          ? { response: 'Four!' }
+          : { choices: [{ message: { content: '{}' } }] };
+      return Response.json({ success: true, result: { ...result, usage: { total_tokens: 32 } } });
+    };
+    const res = await workersAI(env, fake).run(task, 'synthetic', signal);
+    expect(res).toEqual({ status: 200, text: task === 'commentary' ? 'Four!' : '{}', tokens: 32 });
+  }
+  for (const json of [
+    { success: false },
+    { success: true, errors: [{}] },
+    { success: true, result: { choices: [] } },
+    { success: true, result: { response: 'untrusted' } },
+  ]) {
+    expect(
+      (await workersAI(env, async () => Response.json(json)).run('ask', 'q', signal)).text,
+    ).toBeUndefined();
+  }
+  expect(
+    (
+      await workersAI({ ...env, AI_ASK_MODEL: 'unlisted' }, async () => {
+        throw Error('unexpected call');
+      }).run('ask', 'q', signal)
+    ).status,
+  ).toBe(0);
+});
+it('charges failures, enforces aggregate daily lanes, isolates chat and cools down both gateways on 429', async () => {
+  const db = await testDatabase(),
+    { pool } = db;
+  try {
+    let calls = 0;
+    const provider: Provider = {
+      source: 'Fixture',
+      run: async (task) => {
+        calls++;
+        return { status: task === 'summary' ? 429 : 503 };
+      },
+    };
+    const a = new Generation(pool, provider, 1),
+      b = new Generation(pool, provider, 1);
+    for (let i = 0; i < 3; i++)
+      await Promise.all([a.call('commentary', 'q'), b.call('commentary', 'q')]);
+    expect(calls).toBe(4);
+    await Promise.all([a.call('ask', 'q'), b.call('ask', 'q'), b.call('ask', 'q')]);
+    expect(calls).toBe(6);
+    await a.call('summary', 'q');
+    expect(calls).toBe(7);
+    const c = new Generation(pool, provider, 2);
+    await c.call('ask', 'q');
+    expect(calls).toBe(7);
+    expect((await pool.query('SELECT used FROM chat_budget')).rows[0].used).toBe(0);
+    await pool.query('UPDATE ai_control SET cooldown=now()');
+    await c.call('ask', 'q');
+    expect(calls).toBe(8);
+    await c.call('ask', 'x'.repeat(4097));
+    expect(calls).toBe(8);
+  } finally {
+    await db.close();
+  }
+});
+it('bounds local concurrency and safely discards a timed out or malformed final response', async () => {
+  const db = await testDatabase(),
+    { pool } = db;
+  try {
+    let aborts = 0;
+    const slow = new Generation(
+      pool,
+      {
+        source: 'Fixture',
+        run: async (_, __, signal) => {
+          signal.addEventListener('abort', () => {
+            aborts++;
+          });
+          await delay(100);
+          return { status: 200, text: 'Four!' };
+        },
+      },
+      20,
+      30,
+    );
+    const busy = Array.from({ length: 3 }, () => slow.call('ask', 'q'));
+    expect((await slow.call('ask', 'q')).status).toBe(429);
+    await Promise.all(busy);
+    await play(pool, 4, 4);
+    await pool.query("UPDATE ai_work SET state='pending'");
+    await processOne(slow);
+    expect(aborts).toBe(4);
+    await processOne(
+      new Generation(pool, {
+        source: 'Fixture',
+        run: async () => ({ status: 200, text: 'Caught!' }),
+      }),
+    );
+    await delay(120);
+    expect(
+      (await pool.query("SELECT 1 FROM ai_work WHERE state='fallback' AND result IS NULL"))
+        .rowCount,
+    ).toBe(2);
+  } finally {
+    await db.close();
+  }
+});

@@ -1,0 +1,73 @@
+{
+  "name": "ai-faults",
+  "started": "2026-12-27T01:32:06.998Z",
+  "revision": "85c56d1a32743c64450acd62d84d07d8aedcbf8d",
+  "uncommittedHarness": true,
+  "sourceSha256": "e34ba2e933b161f974ec7378ce92bf21a002dff71db9dee9882bfed5930b34e2",
+  "node": "v24.14.1",
+  "os": "Windows_NT 10.0.26300",
+  "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+  "ramMiB": 15805,
+  "freeBeforeMiB": 1339,
+  "postgres": "17.12",
+  "redis": "7.4.12",
+  "replay": { "from": "A", "to": "B", "since": 1, "through": 3, "connectToFinalCallbackMs": 16.89 },
+  "hintSuppressed": { "seq": 4, "beforeTickToLastCallbackMs": 1734.64 },
+  "checks": {
+    "expected": 8,
+    "received": 8,
+    "applied": 8,
+    "missing": 0,
+    "rawDuplicates": 0,
+    "suppressed": 0,
+    "duplicateApplied": 0,
+    "outOfOrder": 0,
+    "mismatch": 0,
+    "invalid": 0,
+    "unexpected": 0
+  },
+  "lines": { "reclaimed": true, "oldClaimRejected": true, "reconnectedAt": 4, "sharedCalls": 1 },
+  "workers": [
+    {
+      "cpuPct": 12.97,
+      "peakRssMiB": 173.37,
+      "loopP99Ms": 20.68,
+      "loopMaxMs": 41.71,
+      "peakPool": 2,
+      "peakBusy": 1,
+      "checkoutMs": {
+        "n": 55,
+        "min": 0.04,
+        "mean": 1,
+        "median": 0.18,
+        "p95": 0.6,
+        "p99": 29.72,
+        "max": 29.72
+      },
+      "publicRankMs": null,
+      "personalRankMs": null
+    },
+    {
+      "cpuPct": 14.2,
+      "peakRssMiB": 164.32,
+      "loopP99Ms": 18.74,
+      "loopMaxMs": 36.7,
+      "peakPool": 2,
+      "peakBusy": 1,
+      "checkoutMs": {
+        "n": 57,
+        "min": 0.04,
+        "mean": 1.05,
+        "median": 0.23,
+        "p95": 0.66,
+        "p99": 27.66,
+        "max": 27.66
+      },
+      "publicRankMs": null,
+      "personalRankMs": null
+    }
+  ],
+  "driver": { "cpuPct": 7.95, "peakRssMiB": 155.05, "loopP99Ms": 31.13, "loopMaxMs": 67.83 },
+  "pass": true,
+  "cleanup": { "schemaGone": true, "subscribers": 0, "watermark": 0 }
+}

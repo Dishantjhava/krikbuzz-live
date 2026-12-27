@@ -49,7 +49,7 @@ export async function lab(
   let r: Rig | undefined;
   try {
     requireCheck(free() > 768, 'startup memory reserve');
-    r = await rig(controlled ? 'checkpoint' : 'day3');
+    r = await rig(controlled ? 'checkpoint' : name === 'ai' ? 'ai' : 'day3');
     out.postgres = (await r.db.pool.query('SHOW server_version')).rows[0].server_version;
     out.redis = (await r.redis.info('server')).match(/redis_version:([\d.]+)/)?.[1];
     await work(r, out);
@@ -95,7 +95,11 @@ export async function lab(
         await pool.end();
       }
     }
-    const directory = name === 'chat' ? 'benchmarks/day4/' : 'benchmarks/day3/';
+    const directory = name.startsWith('ai')
+      ? 'benchmarks/ai/'
+      : name === 'chat'
+        ? 'benchmarks/day4/'
+        : 'benchmarks/day3/';
     await mkdir(directory, { recursive: true });
     const file =
       directory + name + '-' + started.replace(/\D/g, '') + (out.pass ? '' : '-failed') + '.json';

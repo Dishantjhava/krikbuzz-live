@@ -63,8 +63,9 @@ function go(key: string) {
   window.location.hash = key;
 }
 import { Story } from './Story.tsx';
+import { Away } from './Away.tsx';
 function App() {
-  const { match, status, recovered, retry, board } = useMatch();
+  const { match, status, recovered, retry, board, missed } = useMatch();
   const [token, setToken] = useState(() => sessionStorage.getItem('token'));
   const account = useRef<HTMLButtonElement>(null);
   const [page, setPage] = useState(currentPage);
@@ -110,6 +111,7 @@ function App() {
         {match ? (
           <>
             <Hero match={match} status={status} recovered={recovered} retry={retry} />
+            {page === 'live' && missed.length > 0 && <Away key={missed[0]!.seq} balls={missed} />}
             {page === 'live' && <Story match={match} />}
             {page === 'chat' && innings ? (
               <Chat

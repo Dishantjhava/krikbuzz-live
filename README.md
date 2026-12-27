@@ -272,3 +272,34 @@ Public POST /api/matches/demo/ask accepts `{"question":"Who is the top scorer?"}
 ## Innings replay
 
 At the break, open any of three highlights to inspect the underlying innings. The selector retains the latest four finishes across rounds. The initial scorebook recap remains usable during an outage. An approved AI selection replaces it in place. In a one-ball chase, three facts may refer to that same delivery.
+
+## Bounded Windows demo
+
+Use Node.js 24 and Docker Desktop. Keep real credentials in the existing private server environment. Do not paste them into a client, question, screenshot or command. Ordinary local development uses the scorebook.
+
+```powershell
+$env:AI_GENERATION_ENABLED='false'
+npm.cmd ci
+npm.cmd run setup
+npm.cmd run build
+$env:PORT='3188'
+$env:WS_ALLOWED_ORIGINS='http://127.0.0.1:3188'
+npm.cmd start
+```
+
+Open http://127.0.0.1:3188 using an available port and matching origin. Startup runs migrations. Chat posting can independently use the existing live moderation adapter when configured. Avoid live chat and all smoke commands while billing is uncertain. Stop the server with Ctrl+C.
+
+**Only after the account owner checks the plan, other Workers usage, remaining daily allowance and token permissions**, optionally use this separate manual sequence in that PowerShell session. The smoke uses up to three synthetic requests and shares database reservations with the app. The flag acknowledges your billing check. It cannot ensure the calls are free.
+
+```powershell
+$env:AI_GENERATION_UNITS='2'
+npm.cmd run smoke:ai -- --confirmed-free
+if ($LASTEXITCODE -eq 0) {
+  $env:AI_GENERATION_ENABLED='true'
+  try { npm.cmd start } finally { $env:AI_GENERATION_ENABLED='false' }
+}
+```
+
+Two units allow at most eight commentary calls, four Ask calls and two summary calls per UTC day across identically configured gateways, including smoke attempts. Stop with Ctrl+C and explicitly set `$env:AI_GENERATION_ENABLED='false'` before restarting normally. Use the same caps and flags on all simulators and gateways. No real generation runs as part of automated verification. To reproduce the offline trials, run `npm.cmd run test:ai` alone, then `npm.cmd run test:ai:faults`. Reports have unique names under benchmarks/ai.
+
+After an established connection recovers, expand **While you were away** to inspect up to 128 validated missed deliveries grouped by round and innings. Longer gaps retain the recovery count and ordinary score history. A fresh snapshot alone never implies that we know which balls the fan missed.
