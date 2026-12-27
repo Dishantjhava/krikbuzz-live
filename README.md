@@ -262,3 +262,9 @@ The capture flag writes ignored `playwright-report/day4/chat-390.png` and `chat-
 Migration 007 creates a scorebook entry alongside each new ball. Existing balls remain readable without a paid backfill. The feed shows the recorded result immediately. With server generation enabled, one shared writer result can upgrade that row. Scorebook means no verified model line is available. A wicket alone cannot establish how a batter was dismissed.
 
 Generation defaults off. Keep the example model IDs and AI_GENERATION_ENABLED=false for ordinary use. Only the server reads credentials. Chat moderation has its own switch and budget. No generation smoke test or live coverage is implied by local tests.
+
+## Ask the match
+
+Try “Which over cost Australia the most?”, “Gill runs”, “Sabse zyada run kisne banaye?” or “Fastest ball?”. Open **Show the balls** and use the over chart or arrows. Back to live returns focus to the current score. A partial over is excluded from completed-over comparisons. Names and questions outside the small supported vocabulary can require clarification.
+
+Public POST /api/matches/demo/ask accepts `{"question":"Who is the top scorer?"}` and returns `{"answer":"…"}`. Add `?evidence=1` for the pinned book and focus. Disabled generation uses the labelled scorebook parser. When enabled, the model must independently identify the same operation, player and innings. A provider outage returns 503. Retry after a 409 round change or a 429 limit.

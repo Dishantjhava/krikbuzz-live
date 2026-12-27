@@ -9,11 +9,13 @@ import { installPredictions } from './predictions.ts';
 import { installLeaderboard } from './leaderboard.ts';
 import { installChat } from './chat.ts';
 import { installInsights } from './insights.ts';
+import { installAsk } from './ask.ts';
 
 export async function createApi(
   pool: Pool,
   secret: string,
   chat?: Parameters<typeof installChat>[3],
+  ai?: Parameters<typeof installAsk>[2],
 ) {
   const app = Fastify({
     bodyLimit: 16_384,
@@ -46,6 +48,7 @@ export async function createApi(
   installPredictions(app, pool);
   installLeaderboard(app, pool);
   installInsights(app, pool);
+  installAsk(app, pool, ai);
   installChat(app, pool, secret, chat);
   app.get('/api/health', async () => ({ status: 'ok' }));
   app.get('/api/matches', async (_, reply) => {

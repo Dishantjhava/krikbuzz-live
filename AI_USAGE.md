@@ -135,3 +135,7 @@ Final integration passed 111 Vitest tests with one worker, 16 Playwright tests, 
 ## Day 4 · Delivery lines
 
 Codex implemented and tested migration 007, the worker, provider boundary and feed. A review removed unsupported dismissal and free-hit wording. Local fixtures cover valid and invented lines, expired ownership, rollback, reconnect and shutdown. No generation calls were made. Separately, Dishant previously observed two synthetic moderation decisions matching expectations with HTTP 200 at 1300 and 270 ms, migration 006 applied and eight chat tests passing. Those observations cover moderation only.
+
+## Day 4 · Ask and evidence
+
+Codex used the supplied mobile and desktop layouts as references, wired React to recorded balls and added a strict plan boundary with local doubles. No scripted reference results ship. The first browser expectation counted the fixture wide twice. Its 57/1 already included that wide, so three sixes and a four take the live total to 79/1. The pinned over still includes all seven deliveries.

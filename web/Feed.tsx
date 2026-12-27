@@ -33,7 +33,7 @@ function matches(b: Ball, filter: string) {
   if (filter === 'Extras') return ['B', 'Wd', 'Nb'].includes(String(b.outcome));
   return true;
 }
-function outcomeText(b: Ball) {
+export function outcomeText(b: Ball) {
   switch (b.outcome) {
     case 0:
       return 'Dot ball';

@@ -62,6 +62,7 @@ function currentPage() {
 function go(key: string) {
   window.location.hash = key;
 }
+import { Story } from './Story.tsx';
 function App() {
   const { match, status, recovered, retry, board } = useMatch();
   const [token, setToken] = useState(() => sessionStorage.getItem('token'));
@@ -109,6 +110,7 @@ function App() {
         {match ? (
           <>
             <Hero match={match} status={status} recovered={recovered} retry={retry} />
+            {page === 'live' && <Story match={match} />}
             {page === 'chat' && innings ? (
               <Chat
                 token={token}

@@ -190,6 +190,49 @@ withMatch(
   },
 );
 
+withMatch(
+  'scorebook evidence stays pinned with extras and keyboard navigation',
+  async ({ page, demo }) => {
+    await demo.play(6, 6, 6, 0, 0, 0);
+    await page.goto(demo.url);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const field = page.getByRole('textbox', { name: 'Match question' });
+    await field.fill('Which over cost Australia the most?');
+    await field.press('Enter');
+    await expect(page.locator('.ask-card')).toContainText('Over 10 · 19 runs');
+    await page.getByRole('button', { name: 'Show the balls' }).click();
+    await expect(page.locator('.ball-picks button')).toHaveCount(7);
+    await expect(page.locator('.proof')).toBeFocused();
+    await page.getByRole('button', { name: 'Delivery 55 · Wide' }).click();
+    await expect(page.locator('.ball-note')).toContainText('Wide');
+    await demo.play(4);
+    await expect(page.locator('.total')).toContainText('79/1');
+    await expect(page.locator('.proof')).toContainText('As of #61');
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 960 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      expect((await field.boundingBox())!.width).toBeGreaterThan(170);
+      await page
+        .locator('.story')
+        .screenshot({ path: 'playwright-report/ai/ask-' + width + '.png' });
+    }
+    await page.getByRole('button', { name: 'Previous over' }).click();
+    await expect(page.locator('.over-card h2')).toContainText('Over 9');
+    await page.getByRole('button', { name: 'Next over' }).click();
+    await page.getByRole('button', { name: 'Back to live' }).click();
+    await expect(page.locator('.hero')).toBeFocused();
+    await page.getByRole('button', { name: 'Fastest ball?' }).click();
+    await expect(page.locator('.ask-card')).toContainText('does not measure');
+    await field.fill('सबसे ज्यादा रन किसने बनाए?');
+    await field.press('Enter');
+    await expect(page.locator('.ask-card')).toContainText('legal balls');
+    await page.getByRole('button', { name: 'Show the balls' }).click();
+    await expect(page.locator('.proof')).toContainText('legal balls');
+  },
+);
+
 withMatch('mobile signup, reload, logout and login', async ({ page, url }) => {
   await page.setViewportSize({ width: 375, height: 810 });
   const password = randomBytes(16).toString('hex');
