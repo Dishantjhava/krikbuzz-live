@@ -2,7 +2,9 @@
 
 A real-time match centre for a simulated India vs Australia T20, with live scoring, over predictions, moderated fan chat and match questions.
 
-**Live app:** https://krikbuzz-live-n8gq.onrender.com (free hosting, so the first load after idle can be slow)
+**Submitted app** · https://krikbuzz-live-n8gq.onrender.com (free hosting, so the first load after idle can be slow)
+
+This branch adds post-submission improvements to Ask, login capacity and AI diagnostics. [Run the new branch locally](docs/review.md) to review them. Create your own fan account to try predictions and chat.
 
 ![Krikbuzz Live match centre](docs/screenshots/match-centre.png)
 
@@ -56,11 +58,12 @@ Generation is disabled to stay within a free budget. Commentary, Ask and highlig
 
 | Test | Result |
 | --- | --- |
-| Automated suite | 171 of 171 passed |
+| Branch checks | 182 Vitest tests and 24 Chromium tests passed |
+| Local mixed burst on this branch | 60 viewers, 360/360 score receipts, 20/20 Scorebook answers |
 | Local, 50 clients and 200 balls | 10,000 of 10,000 receipts, max 193.88 ms |
 | Deployed, 50 clients and 10 balls (external test) | 500 of 500 receipts, P95 149 ms |
 
-These are small samples and do not establish large-scale capacity. Scaling to 100,000 viewers is a design discussion in [ARCHITECTURE.md](ARCHITECTURE.md), not a tested result.
+These are small samples and do not establish large-scale capacity. See [the scaling design](ARCHITECTURE.md) for the 100,000-viewer target.
 
 ## Getting started
 
@@ -70,7 +73,10 @@ Requires Git, Node.js 24 and Docker.
 npm ci
 npm run setup   # creates .env and starts PostgreSQL and Redis
 npm run dev     # http://localhost:3000
-npm test
+# In a second terminal after startup
+npm run ai:status
+npm test -- --maxWorkers=1
+npm run test:burst
 ```
 
 On Windows PowerShell use `npm.cmd` if `npm` is blocked. See `.env.example` for configuration.
@@ -93,4 +99,5 @@ To create a local admin, sign up as `admin@example.test`, run `npm run grant-adm
 - [Architecture](ARCHITECTURE.md)
 - [Performance](PERFORMANCE.md)
 - [Walkthrough](WALKTHROUGH.md)
-- [AI usage](AI_USAGE.md): built with help from Codex; Claude helped with this README and release checks
+- [AI usage and contributions](AI_USAGE.md)
+- [Windows setup, offline checks and optional live model checks](docs/review.md)

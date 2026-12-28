@@ -1,5 +1,13 @@
 # Dishant’s Krikbuzz Live walkthrough
 
+## A short demonstration of the follow-up branch
+
+1. Ask “Who has the most runs?” and open **Show the balls**. Compare the answer to the batting card. The match, round, sequence and question plan identify the answer. A new ball changes the key. Each fan can request a different evidence format.
+2. Ask “Fastest ball?” The simulator records no speed measurement. Explain why the answer must say so. A valid model response can select a supported calculation, while the server computes the numbers.
+3. Show the [burst comparison](PERFORMANCE.md). The server can share repeated questions. The same IP still has a limit. When the server sends 429 the app keeps the draft and waits before allowing a manual retry. Scores continue independently.
+4. Show `npm run ai:status`. Explain the difference between a local attempt reservation and actual provider usage. Scorebook answers can continue when the budget runs out. Chat stays unpublished if moderation is unavailable.
+5. Explain the next capacity test. Measure a staged ramp with real network latency and reconnects. Separate a socket that merely stays open from one that receives every delivery on time.
+
 ## Open with one real delivery
 
 Open **Match centre**, then **Ball by ball** and select **Extras**. Pick a wide. It earned one team run, it occupied a sequence number, and the next legal ball still has the same delivery position. That single event explains why the app needs separate counters for delivery history and legal balls.
@@ -296,7 +304,7 @@ Open Predict, show the target, choose a bucket, sign in and submit explicitly. R
 
 ## Day 3 · Recovery demonstration
 
-Use the [Windows review commands](README.md#day-3-milestones-5-and-6--verify-predictions-on-windows) and the [measured results](PERFORMANCE.md#day-3--predictions-and-standings). The reproducible walkthrough lives in [fan.e2e.ts](tests/fan.e2e.ts). It drives actual browser sessions with controlled cricket events.
+Use the [Windows review commands](docs/review.md#predictions) and the [measured results](PERFORMANCE.md#day-3--predictions-and-standings). The reproducible walkthrough lives in [fan.e2e.ts](tests/fan.e2e.ts). It drives actual browser sessions with controlled cricket events.
 
 1. Show `review-mobile-offer.png`. At 57/1 after 9.0 legal overs, the wide already started over 10. **This over** shows the extra. The next available pick is over 11. Use Tab and Space to select a bucket and show the enabled submit button and acceptance feedback. Refresh once to prove the pick was saved.
 2. In the two-fan test, choose 0–5 in each account. A no-ball starts over 11 and closes the window. The late request from a third account gets 409. Take one fan offline, finish the over with six dots and settle. The remaining spectator sees the tie.
@@ -323,7 +331,7 @@ In our complete mixed run all 10,000 local ball callbacks matched. The slowest t
 
 ## Day 4 · Demonstrate moderated fan chat
 
-Use the [PowerShell checks](README.md#day-4-review-on-windows) with the deterministic test adapter for a quota-free demonstration. The two signed-in browser contexts send chat traffic via different gateways. Show the public messages, a Hindi post, offline catch-up, a rejected message and the score advancing after an injected outage. Then show the sixth-attempt countdown and a lost response. An explicit retry uses the same key. No pending draft appears on another fan's screen.
+Use the [PowerShell checks](docs/review.md#chat-and-recovery) with the deterministic test adapter for a quota-free demonstration. The two signed-in browser contexts send chat traffic via different gateways. Show the public messages, a Hindi post, offline catch-up, a rejected message and the score advancing after an injected outage. Then show the sixth-attempt countdown and a lost response. An explicit retry uses the same key. No pending draft appears on another fan's screen.
 
 ### 90-second explanation
 

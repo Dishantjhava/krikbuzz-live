@@ -193,3 +193,13 @@ Codex reproduced a two-line 26 at 768 CSS pixels and added layout checks at six 
 **Owner observations at c42dece.** Dishant reported an Ask response in 883 ms with HTTP 200, choices, a stop finish, final text present, no refusal or tool call and 124 total tokens. Validation returned `content_rejected` and exit 1. Total usage does not identify the completion length. The candidate was discarded. A separate summary check returned `budget` at admission in 31 ms with no HTTP status and exit 1. Both summary reservations had been consumed. This attempt made no summary inference.
 
 **Offline evidence.** Codex traced the fixture and endpoint to the same top-scorer operation and first innings. Two failing regression assertions showed that malformed plan JSON and an incorrect operation both collapsed to the same generic rejection. Synthetic completions now exercise separate diagnostics and the independent pre-admission fixture check. The original rejection remains unexplained. No live smoke, model setting, budget or summary change was made.
+
+## Release and post-submission review · 27–28 December 2026
+
+Dishant reported that Claude in claude.ai helped check the release and Git steps, rewrote the submitted README, cropped screenshots and helped draft the submission summary. Claude did no application coding. The Claude agent in VS Code failed authentication and made no changes. Codex assisted with planning, implementation, debugging, testing, documentation and deployment guidance.
+
+The Antigravity Gemini Hydrogen agent ran a separate 60-bot test and reported no project file changes or pushes. Its observations motivated the new burst test. See [performance evidence](PERFORMANCE.md) for the distinction between public and loopback measurements.
+
+Dishant's later Gemma Ask smoke reached HTTP 200 in 1,291 ms. The validator rejected the result with `invalid_plan_json`. The release includes structured response requests for Gemma and a Scorebook fallback when the provider is unavailable. The earlier Granite success covers commentary alone. Chat moderation uses a separate Llama Guard integration. No successful live check of all three generation tasks on this branch has been recorded.
+
+After submission, Codex reproduced unsupported wording, duplicate model work and overload under concurrent requests. Codex implemented per-delivery work sharing, bounded password verification, configurable capacity, a retry countdown and redacted AI status reporting. Local tests used temporary PostgreSQL schemas, Redis, Chromium and synthetic Cloudflare responses. They exercised the provider adapter, validation, source labels, budget exhaustion and fallback. No live model calls or public deployment changes were made for this branch.

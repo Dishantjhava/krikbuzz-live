@@ -1,6 +1,34 @@
-# Krikbuzz Live · Local real-time performance
+# Krikbuzz Live performance
 
-**25 December 2026 IST · Local loopback only · Healthy 50-client test passed.** Two independent Node processes delivered 200 consecutive simulator balls to 50 continuously connected clients. Every one of the 10,000 expected receipts matched PostgreSQL, arrived in order and met the individual one-second deadline. The slowest corrected receipt was 193.88 ms. The competition's deployed live-link test remains outstanding.
+## Mixed traffic on loopback · 28 December 2026
+
+The same [burst driver](tests/load/burst.ts) ran on the submitted source and on the new server changes. Run `npm run test:burst` with local PostgreSQL and Redis. One ephemeral Node process held 60 score sockets, 60 chat sockets and 60 insights streams for 15 seconds. Six fixture deliveries came from the test database. Gateway reconciliation delivered the updates. This exercise bypasses the usual simulator and outbox publisher. AI generation was off.
+
+| Observation | [Submitted 6cda502](benchmarks/submitted-burst.json) | [Updated dca65c9](benchmarks/post-submission-burst.json) |
+| --- | ---: | ---: |
+| Score receipts applied in order | 360/360 | 360/360 |
+| Chat connections held / insights disconnects | 60 / 0 | 60 / 0 |
+| Nonempty Scorebook answers | 18/20 | 20/20 |
+| Ask p95 across all responses | 189.87 ms | 150.58 ms |
+| Prediction and leaderboard reads | 40/40 | 40/40 |
+| Successful logins / intentional HTTP 429s | 12 / 3 | 12 / 3 |
+| Successful login p95 | 508.84 ms | 198.75 ms |
+
+Each run issued ten question phrasings twice, including “Who has the most runs?”. The baseline failed the 20-answer assertion. The counter requires HTTP 200, a nonempty answer and the Scorebook source. Separate tests check the answer content. Login came from one IP, so the last three attempts exceeded the per-minute allowance by design. Each column records one run. These timings are samples, and the test measures chat connectivity only. It cannot establish sustained throughput, production latency or 100,000-viewer capacity.
+
+A [repeat on 7ed9647](benchmarks/review-burst.json) after the AI and browser changes also passed all acceptance checks. Ask p95 was 145.98 ms and successful login p95 was 242.38 ms. The differing timings illustrate run-to-run variability.
+
+The branch passed the production build, 182 Vitest tests and 24 Playwright tests on Chromium. This Linux environment used Node 24.22.3 and existing local PostgreSQL and Redis containers with isolated test schemas. A fresh Docker setup ran out of disk space. The checks used an existing installation of the locked dependencies. A clean-machine install still needs verification.
+
+## Earlier public deployment · 27 December 2026
+
+The original deployment at `80ed676` was measured before this branch. The [Render receipt log](benchmarks/render-50-2026-12-27.json) contains 50 viewers and ten consecutive deliveries, sequences 233–242. Each viewer recorded each sequence once in order. The driver also reported two recovered deliveries in a separate reconnect check after the 500 live receipts. Raw receipt lag was 149 ms at p95, 153 ms at p99 and 365 ms at maximum. The largest generation interval was 2,626 ms. The clocks were uncalibrated and measurement ended at the client callback. Clock skew and browser rendering prevent a precise end-to-end guarantee.
+
+Dishant also supplied a separate Antigravity agent report covering 60 simulated fans, 180 connections and 15 seconds of mixed traffic. It reported no score gaps or stream drops, nine HTTP 429 responses in 20 Ask requests and login latency up to 1,696 ms. The original request trace is unavailable here. Its workload and network differ from the loopback comparison. A repeat on a separate deployed staging instance is still needed to assess the new branch over HTTPS and WSS.
+
+## Original local real-time measurement
+
+**25 December 2026 IST · Local loopback only · Healthy 50-client test passed.** Two independent Node processes delivered 200 consecutive simulator balls to 50 continuously connected clients. Every one of the 10,000 expected receipts matched PostgreSQL, arrived in order and met the individual one-second deadline. The slowest corrected receipt was 193.88 ms. See the later public measurement above.
 
 ## Environment
 
@@ -157,7 +185,7 @@ No 100,000-client test, external load or deployment was performed. Repeat the 50
 
 **26 December 2026 IST, local loopback.** Both complete runs met the individual ball deadline and generation interval. The first mixed attempt failed and is recorded below. Public internet verification remains pending.
 
-Use the [Windows commands](README.md#day-3-milestones-5-and-6--verify-predictions-on-windows) sequentially. Source was `b6e1d77` with an uncommitted harness, committed subsequently as `1597760`. Each Node report records the base revision and a SHA-256 fingerprint over the harness, server and shared source at invocation. The plain run preceded completion of the mixed and checkpoint scripts. A final callback drain applies only to mixed traffic. Report formatting was added after the measurements. The Chrome fixture records the base and working-tree flag separately.
+Use the [Windows commands](docs/review.md#predictions) sequentially. Source was `b6e1d77` with an uncommitted harness, committed subsequently as `1597760`. Each Node report records the base revision and a SHA-256 fingerprint over the harness, server and shared source at invocation. The plain run preceded completion of the mixed and checkpoint scripts. A final callback drain applies only to mixed traffic. Report formatting was added after the measurements. The Chrome fixture records the base and working-tree flag separately.
 
 ### Two live runs
 
@@ -262,7 +290,7 @@ Cloudflare lists [Granite](https://developers.cloudflare.com/workers-ai/models/g
 | Granite 4.0 H Micro | 0.017 / 0.112                         | 1,542 / 10,158                     |
 | Gemma 4 26B A4B IT  | 0.100 / 0.300                         | 9,091 / 27,273                     |
 
-One match at exactly 2.5 seconds gives 34,560 deliveries per day. At an illustrative 100 input and 20 output tokens per call, uninterrupted Granite commentary would need about 12,350 neurons or $0.136 at list rates before any allowance. At an illustrative 250 input and 64 output tokens, each Gemma request would need about 4.02 neurons or $0.000044. For the default 80 commentary, 40 Ask and 20 recap reservations this example works out to about 270 neurons in total, before moderation, retries charged as separate calls and other account activity. Actual template overhead, output length, failed requests and pricing may differ. These are estimates with zero live generation samples. The default cap can cover at most 80 of 34,560 daily balls, approximately 0.23%. Continuous genuine AI coverage is unproven and exceeds the free allocation under the example.
+One match at exactly 2.5 seconds gives 34,560 deliveries per day. At an illustrative 100 input and 20 output tokens per call, uninterrupted Granite commentary would need about 12,350 neurons or $0.136 at list rates before any allowance. At an illustrative 250 input and 64 output tokens, each Gemma request would need about 4.02 neurons or $0.000044. For the current default 8 commentary, 4 Ask and 2 recap reservations this example works out to about 27 neurons in total, before moderation, retries charged as separate calls and other account activity. Actual template overhead, output length, failed requests and pricing may differ. These are estimates with zero live generation samples. The default cap can cover at most 8 of 34,560 daily balls, approximately 0.023%. Continuous genuine AI coverage is unproven and exceeds the free allocation under the example.
 
 ### How to interpret the offline mixed test
 

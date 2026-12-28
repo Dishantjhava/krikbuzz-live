@@ -1,5 +1,20 @@
 # Krikbuzz Live architecture
 
+## Post-submission operating limits
+
+The following limits apply to one API process. Adding gateways multiplies the number of connections and independent rate counters. PostgreSQL coordinates the match and the daily AI reservations across processes.
+
+| Path | Admission and recovery |
+| --- | --- |
+| Ask | Admit up to 64 concurrent callers. Share an in-progress snapshot query. Equivalent plans share one calculation only for the same match, round and sequence. Run four distinct calculations at once, queue up to 24 more for one second and return 429 when full or expired. Model concurrency stays at three. |
+| Login and signup | The two routes share two Argon2 slots and a queue of 12 with a three-second wait limit. At 19 MiB per hash the two running jobs use about 38 MiB of hash working memory, excluding runtime costs. Missing accounts still incur a dummy verification. |
+| Insights | `INSIGHTS_STREAM_LIMIT` defaults to 512 SSE connections, configurable from 1 to 10,000. New connections beyond the cap get 503 and Retry-After 5. The client uses native reconnects while reconnecting and a randomized 5–10 second delay after a terminal close. |
+| PostgreSQL | `PG_POOL_MAX` defaults to 10 connections per application process, configurable from 1 to 100. Allow room for administration, migrations and overlapping deployments in the database connection budget. |
+
+Ask accepts 30 requests per minute per IP. Login and signup each accept 12. The default client IP is the immediate network peer. Behind a proxy this can inadvertently group many fans. Only set `TRUSTED_PROXY_CIDRS` to a comma-separated list of verified proxy addresses or networks when the proxy sets the forwarded client IP correctly and the origin is protected. Blank disables trust. The server rejects blanket /0 settings and invalid addresses. Verify client separation in staging. Avoid guessing Render network ranges.
+
+The live score path remains independent of the Ask queue and insights connections. Those paths still share CPU, database connections and outbound bandwidth. Measure pool wait, queue rejection, memory, socket churn, delivery lag and egress together before increasing limits.
+
 ## Day 3, Milestone 1 · Prediction admission
 
 Fans share one deadline per over. Each authenticated account gets one permanent pick. The scorer closes the offer while saving the delivery, before any gateway can see it.
@@ -352,7 +367,7 @@ The opt-in /api/matches/demo/insights/live EventSource shares a 600 ms database 
 
 ## Evidence and questions
 
-The server captures one committed snapshot before inference. The model can propose only a typed plan over supported cricket vocabulary. A whole-question parser checks scope and arguments. Only server code reads the immutable sequence window and calculates answers. The reader checks continuity and reconciles runs, wickets and legal balls. Beyond 1,024 round deliveries it declines evidence. Per-IP throttling, six in-flight handlers and three simultaneous model requests per process complement shared daily reservations. Cache up to 64 verified answers for five seconds per gateway keyed by match, round, sequence and intent. A changed round during analysis requires a retry.
+The server captures one committed snapshot before inference. The model can propose only a typed plan over supported cricket vocabulary. A whole-question parser checks scope and arguments. Only server code reads the immutable sequence window and calculates answers. The reader checks continuity and reconciles runs, wickets and legal balls. Beyond 1,024 round deliveries it declines evidence. Per-IP throttling, bounded shared calculations and three simultaneous model requests per process complement shared daily reservations. Cache up to 64 verified answers for five seconds per gateway keyed by match, round, sequence and intent. A changed round during analysis requires a retry.
 
 A book contains the full selected innings through the pin. Totals include extras, individual scores count numeric outcomes only, and a bye counts as a legal ball. Repeated positions have unique sequence keys. A live score update never changes the book currently open.
 
@@ -376,7 +391,7 @@ Dishant's two subsequent Granite checks both reached validation with HTTP 200 an
 
 Granite advertises JSON object and schema modes. [Workers AI JSON mode](https://developers.cloudflare.com/workers-ai/features/json-mode/) can still fail to match a schema, and JSON alone cannot prove the facts. One short line keeps the tested text transport and 48-token ceiling. Ask and summary retain `scorebook-v1` for recognized questions and compact verified facts. No accounts, chat history, secrets or database access go to the model. Accepted Ask text is sent to the provider only when enabled. Do not include personal information.
 
-One PostgreSQL transaction reserves calls before the network request. Per UTC day, each unit allows four commentary, two Ask and one summary request. Default 20 units. Prompt bytes plus 256 overhead units plus a completion ceiling of 48, 120 or 220 must fit 4,096. This conservative work estimate cannot measure provider billing. Timeouts and crashes consume reservations. A 429 pauses new generation across gateways for 60 seconds. Each process runs one writer and admits up to three Ask model calls. Chat retains its own independent fail-closed limits. The two ledgers cannot reserve part of an external account against other Workers. Leave headroom for moderation and account-wide usage. At exhaustion keep scoring, show scorebook fallbacks and return a retryable Ask outage. Check account limits before enabling, wait for cooldown or UTC reset and restart with valid settings. Do not clear counters to bypass limits.
+One PostgreSQL transaction reserves calls before the network request. Per UTC day, each unit allows four commentary, two Ask and one summary request. The default is two units. Each task can also have an explicit daily ceiling. Prompt bytes plus 256 overhead units plus a completion ceiling of 48, 120 or 220 must fit 4,096. This conservative work estimate cannot measure provider billing. Timeouts and crashes consume reservations. A 429 pauses new generation across gateways for 60 seconds. Each process runs one writer and admits up to three Ask model calls. Chat retains its own independent fail-closed limits. The two ledgers cannot reserve part of an external account against other Workers. Leave headroom for moderation and account-wide usage. At exhaustion scoring continues and supported Ask questions use the Scorebook. Overload can return 429 and a database failure returns 503. A conflicting plan prompts a rephrase. Check account limits before enabling, wait for cooldown or UTC reset and restart with valid settings. Do not clear counters to bypass limits.
 
 At 100,000 readers even a hypothetical 12 KiB insight snapshot every 2.5 seconds would require about 492 MB/s before TLS. A saturated 64 KiB application buffer per reader would add roughly 6.55 GB, excluding sockets, score streams and runtime overhead. Test egress, file descriptors, loop delay, reconnect storms, cache misses and pool waits. Prefer deltas with periodic repair, sharded fan-out and admission controls before scaling. Reverse proxies must support WebSocket upgrades and unbuffered event streams with idle timeouts beyond heartbeat intervals. Keep PostgreSQL, Redis, secrets, TLS and browser origins configured consistently. No public-network or 100,000-reader claim follows from a local run.
 
