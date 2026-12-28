@@ -7,13 +7,21 @@ import { batting, oversOf, sum, type Book, type Moment, type Recap } from '../sh
 import { bookAt } from './book.ts';
 
 export async function frozen(pool: Pool, match: string, through: number) {
-  const m: Match | undefined = (
-    await pool.query('SELECT snapshot FROM innings_recaps WHERE match_id=$1 AND seq=$2', [
-      match,
-      through,
-    ])
-  ).rows[0]?.snapshot;
-  if (!m) return;
+  const row = (
+    await pool.query<{ snapshot: Match; round_no: number; innings: number }>(
+      'SELECT snapshot,round_no,innings FROM innings_recaps WHERE match_id=$1 AND seq=$2',
+      [match, through],
+    )
+  ).rows[0];
+  if (!row) return;
+  const m = row.snapshot;
+  if (
+    m.id !== match ||
+    m.seq !== through ||
+    m.round !== row.round_no ||
+    m.innings.length !== row.innings
+  )
+    return;
   const book = await bookAt(pool, m, m.innings.length);
   if (book.ended && book.balls.at(-1)?.seq === through) return book;
 }
@@ -64,15 +72,20 @@ export function summaryTask(book: Book) {
       over: bat.events[0]!.over,
       player: bat.name,
     });
-  if (best)
+  if (best) {
+    const range = groups.filter((o) => o.complete && o.runs === best.runs).map((o) => o.over);
+    const tied = range.length > 1;
     add(
       'over',
       best.runs,
-      'Biggest over',
-      'Over ' + best.over,
-      'Over ' + best.over + ' brought ' + best.runs + ' runs',
-      { over: best.over },
+      tied ? 'Joint biggest overs' : 'Biggest over',
+      tied ? range.length + ' tied overs' : 'Over ' + best.over,
+      tied
+        ? 'Overs ' + range.join(', ') + ' brought ' + best.runs + ' runs each'
+        : 'Over ' + best.over + ' brought ' + best.runs + ' runs',
+      { over: best.over, range },
     );
+  }
   if (groups.length >= 4) {
     const finish = groups.slice(-4),
       runs = sum(finish.flatMap((o) => o.events));

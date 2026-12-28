@@ -18,8 +18,11 @@ import { createRedisClient } from '../server/redis.ts';
 import { transaction } from '../server/database.ts';
 import { testModerate } from './chat-fixture.ts';
 import { Generation } from '../server/generation.ts';
+import { processOne } from '../server/commentary.ts';
+import { fixture } from './load/ai.ts';
 
 type Demo = {
+  recap: (state: 'pending' | 'complete') => Promise<void>;
   completeLines: () => Promise<void>;
   seedChat: () => Promise<void>;
   secondGateway: () => Promise<string>;
@@ -152,6 +155,13 @@ const withMatch = test.extend<{ demo: Demo; url: string; assistant: boolean }>({
         },
         url,
         play,
+        recap: async (state) => {
+          if (state === 'pending')
+            await db.pool.query(
+              "UPDATE ai_work SET state='pending' WHERE task='summary' AND seq=64",
+            );
+          else expect(await processOne(new Generation(db.pool, fixture))).toBe(true);
+        },
         completeLines: async () => {
           // The delayed fixture upgrades rows above a fan reading earlier deliveries.
           await db.pool.query(`UPDATE ai_work w SET source='Fixture',state='ready',
@@ -367,6 +377,55 @@ withMatch(
             .screenshot({ path: 'playwright-report/ai/recap-' + width + '.png' });
         }
       await page.getByRole('button', { name: 'Back to live' }).click();
+    }
+  },
+);
+
+withMatch(
+  'retains the selected recap after eviction and opens all three frozen highlights',
+  async ({ demo, page }) => {
+    withMatch.setTimeout(60000);
+    const out = Array<'W'>(10).fill('W');
+    await demo.play(...out.slice(1));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(demo.url);
+    const cards = page.locator('.moments');
+    for (const label of [
+      'Scorebook · As of #64',
+      'Scorebook · AI pending',
+      'Fixture · As of #64',
+    ]) {
+      if (label.includes('pending')) await demo.recap('pending');
+      if (label.startsWith('Fixture')) await demo.recap('complete');
+      await expect(cards).toContainText(label);
+      for (const width of [320, 390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 920 });
+        await readableCards(page);
+      }
+    }
+    await demo.play(...out);
+    const select = page.getByLabel('Replay innings');
+    await expect(select).toHaveValue('74');
+    await select.selectOption('64');
+    await demo.play(...out, ...out, ...out, 1, 1);
+    await expect(select.locator('option').first()).toHaveAttribute('value', '105');
+    await expect(select).toHaveValue('64');
+    const buttons = cards.locator('.highlight-row button');
+    for (let i = 0; i < 3; i++) {
+      const button = buttons.nth(i);
+      await button.press('Enter');
+      const proof = page.locator('.proof');
+      await expect(proof).toBeFocused();
+      await expect(proof).toContainText('Round 1 · Innings 1 · As of #64');
+      if (i === 0)
+        await expect(proof).toContainText(
+          (await button.locator('strong').innerText()) + ' · 26 runs',
+        );
+      if (i === 1) await expect(proof.locator('h2')).toContainText('Over 1 · 8 runs');
+      if (i === 2) await expect(proof.locator('h2')).toContainText('Over 8 ·');
+      await page.getByRole('button', { name: 'Back to live' }).press('Enter');
+      await expect(page.locator('.hero')).toBeFocused();
+      await expect(page.locator('.total')).toContainText('1/0');
     }
   },
 );

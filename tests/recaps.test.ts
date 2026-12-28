@@ -26,6 +26,38 @@ it('freezes at 120 legal balls and ten wickets before rollover, preserves ties a
     await db.close();
   }
 });
+
+it('links all tied highest completed overs including extras and excludes a higher partial finish', async () => {
+  const db = await testDatabase();
+  try {
+    await play(
+      db.pool,
+      'Wd',
+      4,
+      ...dots(5),
+      'B',
+      4,
+      ...dots(4),
+      ...dots(6),
+      ...Array<'W'>(6).fill('W'),
+      6,
+      ...Array<'W'>(4).fill('W'),
+    );
+    const book = (await frozen(db.pool, 'demo', 30))!;
+    const spec = summaryTask(book);
+    const ids = ['over', 'close', 'extra'].map((code) => '1-1-30-' + code);
+    const result = spec.validate(JSON.stringify({ ids, style: 'full' }))!;
+    expect(result.moments[0]).toMatchObject({ value: 5, focus: { over: 1, range: [1, 2] } });
+    expect(result.text).toContain('5 runs each');
+    expect(result.text).toContain('including the partial over');
+    expect(result.moments[2]).toMatchObject({ value: 2, focus: { seq: 1 } });
+    expect(
+      spec.validate('{"style":"bad","style":"full","ids":' + JSON.stringify(ids) + '}'),
+    ).toBeUndefined();
+  } finally {
+    await db.close();
+  }
+});
 it.each(['Wd', 'Nb'] as const)(
   'keeps all three links verifiable after a one-delivery chase won on %s',
   async (extra) => {
