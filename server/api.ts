@@ -9,6 +9,7 @@ import { installPredictions } from './predictions.ts';
 import { installLeaderboard } from './leaderboard.ts';
 import { installChat } from './chat.ts';
 import { installInsights } from './insights.ts';
+import { capacity } from './capacity.ts';
 import { installAsk } from './ask.ts';
 
 export async function createApi(
@@ -16,9 +17,11 @@ export async function createApi(
   secret: string,
   chat?: Parameters<typeof installChat>[3],
   ai?: Parameters<typeof installAsk>[2],
+  limits = capacity({}),
 ) {
   const app = Fastify({
     bodyLimit: 16_384,
+    trustProxy: limits.proxies ?? false,
     logger: { level: 'warn', redact: ['req.headers.authorization', 'req.body'] },
   });
   // Browsers can preconnect without sending a request. Node's HTTP close
@@ -47,7 +50,7 @@ export async function createApi(
   await installAuth(app, pool);
   installPredictions(app, pool);
   installLeaderboard(app, pool);
-  installInsights(app, pool);
+  installInsights(app, pool, limits.streams);
   installAsk(app, pool, ai);
   installChat(app, pool, secret, chat);
   app.get('/api/health', async () => ({ status: 'ok' }));

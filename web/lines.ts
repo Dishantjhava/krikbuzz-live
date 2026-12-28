@@ -4,26 +4,44 @@ type Page = { matchId: string; lines: Line[]; recaps: Recap[] };
 // Feed, replay and recap share a single optional connection in this tab.
 let stream: EventSource | undefined, last: Page | undefined;
 const listeners = new Set<{ data: (p: Page) => void; open: () => void }>();
+let retry: ReturnType<typeof setTimeout> | undefined;
+function connect() {
+  const current = new EventSource('/api/matches/demo/insights/live');
+  stream = current;
+  current.onmessage = (e) => {
+    if (stream !== current) return;
+    const page: Page = JSON.parse(e.data);
+    if (page.matchId !== 'demo') return;
+    last = page;
+    for (const l of listeners) l.data(page);
+  };
+  current.onopen = () => {
+    if (stream === current) for (const l of listeners) l.open();
+  };
+  current.onerror = () => {
+    // Native retries cover a dropped connection. A rejected handshake can be terminal.
+    if (stream !== current || current.readyState !== EventSource.CLOSED || retry !== undefined)
+      return;
+    retry = setTimeout(
+      () => {
+        retry = undefined;
+        if (listeners.size && stream === current) connect();
+      },
+      5000 + Math.floor(Math.random() * 5000),
+    );
+  };
+}
 export function listen(data: (p: Page) => void, open = () => {}) {
   const listener = { data, open };
   listeners.add(listener);
-  if (!stream) {
-    stream = new EventSource('/api/matches/demo/insights/live');
-    stream.onmessage = (e) => {
-      const page: Page = JSON.parse(e.data);
-      if (page.matchId !== 'demo') return;
-      last = page;
-      for (const l of listeners) l.data(page);
-    };
-    stream.onopen = () => {
-      for (const l of listeners) l.open();
-    };
-  }
+  if (!stream) connect();
   if (last) data(last);
-  if (stream.readyState === 1) open();
+  if (stream?.readyState === 1) open();
   return () => {
     listeners.delete(listener);
     if (!listeners.size) {
+      clearTimeout(retry);
+      retry = undefined;
       stream?.close();
       stream = undefined;
       last = undefined;

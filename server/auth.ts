@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { hash, verify } from '@node-rs/argon2';
+import { WorkQueue } from './admission.ts';
 import { z } from 'zod';
 
 const credentials = z.object({
@@ -17,6 +18,8 @@ const hashSettings = {
 type User = { id: string; name: string; email: string; role: 'fan' | 'admin' };
 
 export async function installAuth(app: FastifyInstance, pool: Pool) {
+  // Login and signup share one memory budget, including dummy verifies.
+  const passwords = new WorkQueue(2, 12, 3000);
   const rate = { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } };
   const dummy = await hash('invalid-account', hashSettings);
   function session(user: User) {
@@ -31,7 +34,9 @@ export async function installAuth(app: FastifyInstance, pool: Pool) {
         .code(400)
         .send({ error: 'Enter a name, valid email and password of 8–128 characters.' });
     const { name, email, password } = input.data;
-    const digest = await hash(password, hashSettings);
+    const digest = await passwords.run(() => hash(password, hashSettings));
+    if (digest === undefined)
+      return reply.header('Retry-After', '2').code(429).send({ error: 'Busy. Try again shortly.' });
     const {
       rows: [user],
     } = await pool.query<User>(
@@ -48,15 +53,21 @@ export async function installAuth(app: FastifyInstance, pool: Pool) {
     const input = credentials.safeParse(req.body);
     if (!input.success) return reply.code(400).send({ error: 'Enter a valid email and password.' });
     const { email, password } = input.data;
-    const {
-      rows: [row],
-    } = await pool.query<User & { password_hash: string }>(
-      'SELECT id,name,email,role,password_hash FROM users WHERE email=$1',
-      [email],
-    );
-    const valid = await verify(row?.password_hash ?? dummy, password);
-    if (!row || !valid) return reply.code(401).send({ error: 'Incorrect email or password.' });
-    const { password_hash, ...user } = row;
+    const user = await passwords.run(async () => {
+      const {
+        rows: [row],
+      } = await pool.query<User & { password_hash: string }>(
+        'SELECT id,name,email,role,password_hash FROM users WHERE email=$1',
+        [email],
+      );
+      const valid = await verify(row?.password_hash ?? dummy, password);
+      if (!row || !valid) return null;
+      const { password_hash, ...account } = row;
+      return account;
+    });
+    if (user === undefined)
+      return reply.header('Retry-After', '2').code(429).send({ error: 'Busy. Try again shortly.' });
+    if (!user) return reply.code(401).send({ error: 'Incorrect email or password.' });
     return session(user);
   });
 

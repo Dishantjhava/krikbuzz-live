@@ -15,7 +15,7 @@ export async function lines(pool: Pool, id: string, before = Number.MAX_SAFE_INT
   };
   return (await pool.query(q)).rows;
 }
-export function installInsights(app: FastifyInstance, pool: Pool) {
+export function installInsights(app: FastifyInstance, pool: Pool, maximum = 512) {
   const recaps = recapReader(pool);
   app.get('/api/matches/demo/recaps', async (req, reply) => {
     const q = z.strictObject({ through: cursor }).safeParse(req.query);
@@ -78,7 +78,8 @@ export function installInsights(app: FastifyInstance, pool: Pool) {
     return { matchId: req.params.id, lines: await lines(pool, req.params.id, query.data.before) };
   });
   app.get('/api/matches/demo/insights/live', async (req, reply) => {
-    if (stopping) return reply.code(503).send();
+    if (stopping || listeners.size >= maximum)
+      return reply.header('Retry-After', '5').code(503).send();
     reply.hijack();
     const res = reply.raw;
     res.writeHead(200, {

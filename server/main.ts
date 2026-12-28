@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import serveStatic from '@fastify/static';
 import { Pool } from 'pg';
+import { capacity } from './capacity.ts';
 import { createApi } from './api.ts';
 import { installGateway } from './gateway.ts';
 import { localConfig, migrate } from './database.ts';
@@ -13,9 +14,11 @@ import { Generation, workersAI, generationLimits } from './generation.ts';
 import { startWriter } from './commentary.ts';
 
 const { url, secret } = localConfig();
+const limits = capacity(process.env);
 const enabled = process.env.AI_GENERATION_ENABLED === 'true';
 const pool = new Pool({
   connectionString: url,
+  max: limits.connections,
   connectionTimeoutMillis: 5000,
   options: enabled ? '-c krikbuzz.generate=on' : undefined,
 });
@@ -32,6 +35,7 @@ const app = await createApi(
     daily: Number(process.env.AI_DAILY_REQUESTS ?? 100),
   },
   ai,
+  limits,
 );
 installGateway(app, pool);
 const serve = process.argv.includes('--serve');
