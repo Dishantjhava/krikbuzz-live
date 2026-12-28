@@ -14,6 +14,7 @@ const choices = (content: string) =>
   success({ choices: [{ message: { role: 'assistant', content } }], usage: null });
 
 type Options = {
+  env?: NodeJS.ProcessEnv;
   blocked?: 'cooldown' | 'database' | 'budget';
   noToken?: boolean;
   timeout?: number;
@@ -50,12 +51,13 @@ async function check(fake: typeof fetch, options: Options = {}, args = [guard]) 
   } as unknown as Pool;
   const ok = await runSmoke(
     args,
-    () => {
+    (override?: number) => {
       opened++;
       const provider = workersAI(
         {
           CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32),
           CLOUDFLARE_API_TOKEN: options.noToken ? '' : canary,
+          ...options.env,
         },
         async (...a) => {
           attempts.push(reservations.at(-1)!);
@@ -63,7 +65,7 @@ async function check(fake: typeof fetch, options: Options = {}, args = [guard]) 
         },
       );
       return {
-        ai: new Generation(pool, provider, options.units ?? 2, options.timeout),
+        ai: new Generation(pool, provider, options.units ?? 2, override ?? options.timeout),
         close: async () => {
           closed++;
         },
@@ -110,9 +112,123 @@ it('rejects missing, extra, duplicate and unknown flags before even opening the 
     ['--task=summary', guard],
     [guard, guard],
     [...single, guard],
+    [guard, '--timeout-ms=15000'],
+    [...single, '--timeout-ms=5000', '--timeout-ms=4000'],
+    ...[
+      '',
+      '0',
+      '-1',
+      '999',
+      '15001',
+      '2.5',
+      '5e3',
+      ' 5000',
+      '+5000',
+      '0x1000',
+      '5000ms',
+      '05000',
+    ].map((v) => [...single, '--timeout-ms=' + v]),
   ]) {
     const r = await check(line, {}, args);
     expect(r).toMatchObject({ ok: false, opened: 0, attempts: [], reservations: [], rows: [] });
+  }
+});
+it('rejects invalid runtime deadlines before admission even with a diagnostic override', async () => {
+  for (const raw of [
+    '',
+    '0',
+    '-1',
+    '999',
+    '8001',
+    '2.5',
+    '5e3',
+    ' 5000',
+    '+5000',
+    '0x1000',
+    '5000ms',
+    '05000',
+  ]) {
+    const r = await check(line, { env: { AI_COMMENTARY_TIMEOUT_MS: raw } }, [
+      ...single,
+      '--timeout-ms=15000',
+    ]);
+    expect(r).toMatchObject({
+      ok: false,
+      reservations: [],
+      attempts: [],
+      rows: [{ stage: 'configuration', reason: 'timeout_config' }],
+    });
+  }
+});
+
+it.each([
+  ['commentary', 3900, undefined, true],
+  ['commentary', 4100, undefined, false],
+  ['ask', 5000, undefined, true],
+  ['summary', 7900, undefined, true],
+  ['ask', 7000, undefined, false],
+  ['ask', 7000, 15000, true],
+  ['ask', 15010, 15000, false],
+] as const)('bounds %s after %i ms with override %s', async (task, delay, override, accepted) => {
+  vi.useFakeTimers();
+  try {
+    let cancelled = 0;
+    const args = [guard, '--task=' + task];
+    if (override) args.push('--timeout-ms=' + override);
+    const pending = check(
+      async (_, init) => {
+        init!.signal!.addEventListener('abort', () => cancelled++);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (task === 'commentary') return line();
+        if (task === 'ask') return choices('{"tool":"leader","innings":1}');
+        return recap(JSON.parse(String(init!.body)).messages[0].content);
+      },
+      {},
+      args,
+    );
+    await vi.advanceTimersByTimeAsync(16000);
+    const result = await pending;
+    expect(result).toMatchObject({
+      ok: accepted,
+      attempts: [task],
+      reservations: [task],
+      rows: [{ reason: accepted ? 'accepted' : 'deadline' }],
+    });
+    expect(cancelled).toBe(accepted ? 0 : 1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('uses a configured task deadline across both header and body waits', async () => {
+  vi.useFakeTimers();
+  try {
+    let cancelled = 0;
+    const pending = check(
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        return new Response(
+          new ReadableStream({
+            cancel() {
+              cancelled++;
+            },
+          }),
+        );
+      },
+      { env: { AI_ASK_TIMEOUT_MS: '1000' } },
+      [guard, '--task=ask'],
+    );
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(await pending).toMatchObject({
+      ok: false,
+      attempts: ['ask'],
+      reservations: ['ask'],
+      rows: [{ reason: 'deadline', latencyMs: 1000, httpStatus: 200 }],
+    });
+    expect(cancelled).toBe(1);
+  } finally {
+    vi.useRealTimers();
   }
 });
 it.each(['commentary', 'ask', 'summary'] as const)(

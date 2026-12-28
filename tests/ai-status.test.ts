@@ -26,11 +26,18 @@ it('shows separate, redacted daily reservations without spending any on missing 
     expect(first).toMatchObject({
       generationEnabled: false,
       moderation: { remaining: 100, issue: null },
-      ask: { remaining: 4 },
+      ask: { remaining: 4, timeoutMs: 6000 },
       summary: { remaining: 0 },
       commentary: { remaining: 8 },
     });
     expect(JSON.stringify(first)).not.toContain(env.CLOUDFLARE_API_TOKEN);
+    expect(
+      await status(db.pool, { ...env, AI_ASK_TIMEOUT_MS: '9000', AI_SUMMARY_TIMEOUT_MS: '7500' }),
+    ).toMatchObject({
+      ask: { timeoutMs: null, issue: 'timeout_config' },
+      summary: { timeoutMs: 7500 },
+      commentary: { timeoutMs: 4000 },
+    });
     const ai = new Generation(db.pool, workersAI({}), 2);
     await ai.call('ask', 'q');
     expect(await status(db.pool, env)).toEqual(first);

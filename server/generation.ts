@@ -9,6 +9,18 @@ export const models = {
   summary: '@cf/google/gemma-4-26b-a4b-it',
 };
 export type Task = keyof typeof models;
+const defaults = { commentary: 4000, ask: 6000, summary: 8000 };
+
+// Runtime waits must fit the worker lease and leave time for the browser fallback.
+export function parseTimeout(raw: string, maximum = 8000) {
+  if (!/^[1-9]\d{3,4}$/.test(raw)) return null;
+  const value = Number(raw);
+  return value <= maximum ? value : null;
+}
+export function runtimeTimeout(env: NodeJS.ProcessEnv, task: Task) {
+  const raw = env['AI_' + task.toUpperCase() + '_TIMEOUT_MS'];
+  return raw === undefined ? defaults[task] : parseTimeout(raw);
+}
 export function promptVersion(task: Task) {
   return task === 'commentary' ? 'commentary-v2' : 'scorebook-v1';
 }
@@ -22,6 +34,7 @@ export const stages = {
   account: 'configuration',
   credential: 'configuration',
   units: 'configuration',
+  timeout_config: 'configuration',
   input_limit: 'admission',
   invalid_input: 'admission',
   expired: 'local',
@@ -119,11 +132,13 @@ async function readBody(res: Response, signal: AbortSignal, trace?: Diagnostic) 
   return body;
 }
 export function configurationIssue(env: NodeJS.ProcessEnv, task: Task) {
+  if (runtimeTimeout(env, task) === null) return 'timeout_config';
   const model = env['AI_' + task.toUpperCase() + '_MODEL'] ?? models[task];
   if (model !== models[task]) return 'model';
   return credentialIssue(env);
 }
 export type Provider = {
+  timeoutMs?: (task: Task) => number | null;
   configurationIssue?: (task: Task) => ReturnType<typeof configurationIssue>;
   source: 'Workers AI' | 'Fixture';
   run: (
@@ -137,6 +152,7 @@ export type Provider = {
 export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
   return {
     source: 'Workers AI',
+    timeoutMs: (task) => runtimeTimeout(env, task),
     configurationIssue: (task) => configurationIssue(env, task),
     async run(task, prompt, signal, trace, factIds) {
       const issue = configurationIssue(env, task);
@@ -261,7 +277,7 @@ export class Generation {
     readonly pool: Pool,
     readonly provider: Provider,
     private daily: number | Limits = 2,
-    private timeout = 4000,
+    private timeout?: number,
   ) {}
   fallback(task: Task, reason: Reason = 'internal', n = 1) {
     count(this.metrics[task].fallback, reason, n);
@@ -291,6 +307,14 @@ export class Generation {
     factIds?: string[],
     paceHighlight = false,
   ) {
+    // Tests may inject short deadlines. Only the guarded CLI supplies an override
+    // in normal use. Provider configuration must still be valid.
+    const timeout =
+      this.timeout ?? (this.provider.timeoutMs ? this.provider.timeoutMs(task) : defaults[task]);
+    if (timeout === null || !Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 15000) {
+      if (trace) trace.reason = 'timeout_config';
+      return { status: 503 };
+    }
     if (
       !input.trim() ||
       (task === 'summary' &&
@@ -366,25 +390,34 @@ export class Generation {
       this.counts[task]++;
       this.metrics[task].reserved++;
       const controller = new AbortController();
+      const started = performance.now();
+      const transport: Diagnostic = { httpStatus: null };
+      const expire = (): Reply => {
+        // Reading an optional error code must not undo an observed rate limit.
+        transport.reason ??= 'deadline';
+        controller.abort();
+        return { status: transport.httpStatus === 429 ? 429 : 504 };
+      };
       let timer: NodeJS.Timeout | undefined;
       let response: Reply;
       try {
+        const deadline = new Promise<Reply>((resolve) => {
+          timer = setTimeout(() => resolve(expire()), timeout);
+        });
         response = await Promise.race([
-          this.provider.run(task, prompt, controller.signal, trace, factIds),
-          new Promise<Reply>((resolve) => {
-            timer = setTimeout(() => {
-              // Reading an optional error code must not undo an observed rate limit.
-              if (trace) trace.reason ??= 'deadline';
-              resolve({ status: trace?.httpStatus === 429 ? 429 : 504 });
-              controller.abort();
-            }, this.timeout);
-          }),
+          deadline,
+          this.provider.run(task, prompt, controller.signal, transport, factIds),
         ]);
+        // Synchronous decoding cannot be preempted by a JS timer.
+        if (!controller.signal.aborted && performance.now() - started >= timeout)
+          response = expire();
       } catch (error) {
-        if (trace) trace.reason ??= networkReason(error);
+        transport.reason ??= networkReason(error);
         throw error;
       } finally {
         clearTimeout(timer);
+        // A provider ignoring cancellation can only change its own private trace.
+        if (trace) Object.assign(trace, transport);
       }
       this.counts.tokens += response.tokens ?? 0;
       if (response.status === 429)

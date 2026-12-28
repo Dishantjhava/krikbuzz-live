@@ -5,6 +5,7 @@ import {
   generationLimits,
   workersAI,
   models,
+  parseTimeout,
   stages,
   type Diagnostic,
   type Task,
@@ -31,12 +32,12 @@ function askFixture(match: Match) {
   return askTask(question, current, parsed, order);
 }
 
-function openLocal() {
+function openLocal(timeout?: number) {
   const pool = new Pool({ connectionString: localConfig().url, connectionTimeoutMillis: 4000 });
   pool.on('error', () => {
     process.exitCode = 1;
   });
-  const ai = new Generation(pool, workersAI(process.env), generationLimits(process.env));
+  const ai = new Generation(pool, workersAI(process.env), generationLimits(process.env), timeout);
   return { ai, close: () => pool.end() };
 }
 
@@ -45,10 +46,17 @@ export async function runSmoke(
   open = openLocal,
   write: (s: string) => void = console.log,
 ) {
-  if (args[0] !== '--confirmed-free' || args.length > 2) return false;
+  if (args[0] !== '--confirmed-free' || args.length > 3) return false;
   const all: Task[] = ['commentary', 'ask', 'summary'];
   const tasks = args.length === 1 ? all : all.filter((task) => args[1] === '--task=' + task);
   if (!tasks.length) return false;
+  let override: number | undefined;
+  if (args.length === 3) {
+    const value = args[2]!.match(/^--timeout-ms=(.+)$/)?.[1];
+    const ms = value && parseTimeout(value, 15000);
+    if (!ms) return false;
+    override = ms;
+  }
   let session: ReturnType<typeof openLocal> | undefined;
   try {
     const balls = [];
@@ -79,7 +87,7 @@ export async function runSmoke(
         if (!spec) {
           trace.reason = 'smoke_expectation_mismatch';
         } else {
-          session ??= open();
+          session ??= open(override);
           verdict = (await session.ai.generate(task, spec, trace)).verdict;
         }
       } catch {

@@ -1,6 +1,12 @@
 import { Pool } from 'pg';
 import { localConfig } from '../server/database.ts';
-import { configurationIssue, generationLimits, models, type Task } from '../server/generation.ts';
+import {
+  configurationIssue,
+  generationLimits,
+  models,
+  runtimeTimeout,
+  type Task,
+} from '../server/generation.ts';
 import { moderationIssue } from '../server/moderation.ts';
 
 // Read only the UTC counters. Never print environment values, stored inputs or model output.
@@ -46,7 +52,10 @@ export async function status(pool: Pool, env: NodeJS.ProcessEnv) {
     ...Object.fromEntries(
       (Object.keys(models) as Task[]).map((t) => [
         t,
-        allowance(caps[t], row.used?.[t] ?? 0, row.ready, configurationIssue(env, t)),
+        {
+          ...allowance(caps[t], row.used?.[t] ?? 0, row.ready, configurationIssue(env, t)),
+          timeoutMs: runtimeTimeout(env, t),
+        },
       ]),
     ),
   };
