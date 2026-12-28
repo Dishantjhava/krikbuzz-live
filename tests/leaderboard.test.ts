@@ -152,7 +152,8 @@ it('mixes real HTTP picks and streaming across two processes with retry, restart
     await until(
       () =>
         [a, b].every((s) => s.board()?.version === 1) &&
-        [a, b, v1, plain].every((s) => s.frames.some((f) => f.seq === 7)),
+        [a, b, v1, plain].every((s) => s.frames.some((f) => f.type === 'ball' && f.seq === 7)) &&
+        v1.frames.filter((f) => f.type !== 'ball').at(-1)?.type === 'synced',
       'Missing ball or standings',
     );
     const elapsed = performance.now() - begin;
@@ -170,7 +171,35 @@ it('mixes real HTTP picks and streaming across two processes with retry, restart
         1, 2, 3, 4, 5, 6, 7,
       ]);
     expect(plain.frames.every((f) => f.type === 'ball')).toBe(true);
-    expect(v1.frames.map((f) => f.type)).toEqual(['synced', ...Array(7).fill('ball')]);
+    // Reconciliation can observe the six-ball transaction before its first Redis
+    // hint. Every repair must bracket real progress at the exact score cursor.
+    expect(v1.frames[0]).toEqual({ type: 'synced', matchId: 'demo', seq: 0 });
+    let cursor = 0;
+    let catchingUpFrom: number | undefined;
+    for (const frame of v1.frames.slice(1)) {
+      if (frame.type === 'ball') {
+        expect(frame.seq).toBe(++cursor);
+      } else if (catchingUpFrom === undefined) {
+        expect(frame).toEqual({ type: 'catchingUp', matchId: 'demo', seq: cursor });
+        catchingUpFrom = cursor;
+      } else {
+        expect(frame).toEqual({ type: 'synced', matchId: 'demo', seq: cursor });
+        expect(cursor).toBeGreaterThan(catchingUpFrom);
+        catchingUpFrom = undefined;
+      }
+    }
+    expect(catchingUpFrom).toBeUndefined();
+    expect(cursor).toBe(7);
+    // Force replay as well, so this contract is tested even on a fast machine.
+    const replay = await watch(1, 'krikbuzz.v1');
+    await until(() => replay.frames.at(-1)?.type === 'synced', 'Missing v1 replay marker');
+    expect(replay.frames).toEqual([
+      { type: 'catchingUp', matchId: 'demo', seq: 0 },
+      ...plain.frames,
+      { type: 'synced', matchId: 'demo', seq: 7 },
+    ]);
+    replay.ws.close();
+    await once(replay.ws, 'close');
     expect(await settleNext(sys.db.pool)).toBe(false);
     expect((await http(1, path)).data).toEqual(board);
     console.log(
