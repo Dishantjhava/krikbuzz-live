@@ -16,6 +16,9 @@ import { summaryTask } from '../server/recaps.ts';
 import { deliver, newMatch } from '../shared/scoring.ts';
 import type { Match } from '../shared/cricket.ts';
 
+const milliseconds = (value?: number) =>
+  value === undefined ? null : Math.round(value * 100) / 100;
+
 function askFixture(match: Match) {
   const question = 'Who is the top scorer?';
   const current = match.innings.length;
@@ -100,6 +103,16 @@ export async function runSmoke(
           model: models[task],
           verdict,
           latencyMs: Math.round(performance.now() - start),
+          timeoutMs: trace.timeoutMs ?? null,
+          admissionMs: milliseconds(trace.admissionMs),
+          headersMs: milliseconds(trace.headersMs),
+          bodyMs: milliseconds(trace.bodyMs),
+          validationMs: milliseconds(trace.validationMs),
+          reserved: trace.reserved === undefined ? false : trace.reserved,
+          deadlineExpired: trace.deadlinePhase !== undefined,
+          deadlinePhase: trace.deadlinePhase ?? null,
+          networkError: trace.networkError ?? null,
+          rateLimited: trace.httpStatus === 429,
           stage: stages[reason],
           reason,
           httpStatus: trace.httpStatus,

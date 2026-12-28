@@ -45,6 +45,8 @@ export const stages = {
   ordinary: 'admission',
   paced: 'admission',
   dns: 'transport',
+  tls: 'transport',
+  transport_error: 'transport',
   connection: 'transport',
   deadline: 'transport',
   http_error: 'provider',
@@ -84,22 +86,57 @@ export type Diagnostic = {
   shape?: TextShape;
   completion?: Completion;
   totalTokens?: number;
+  timeoutMs?: number | null;
+  admissionMs?: number;
+  headersMs?: number;
+  bodyMs?: number;
+  validationMs?: number;
+  reserved?: boolean | null;
+  deadlinePhase?: 'before_headers' | 'body' | 'processing';
+  networkError?: 'dns' | 'tls' | 'connection' | 'unknown';
 };
 
-function networkReason(error: unknown) {
+function networkReason(error: unknown, trace: Diagnostic) {
   const e = error as { cause?: { code?: unknown }; code?: unknown } | undefined;
   const code = e?.cause?.code ?? e?.code;
-  return code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'dns' : 'connection';
+  const name = typeof code === 'string' ? code : '';
+  if (['ENOTFOUND', 'EAI_AGAIN'].includes(name)) return (trace.networkError = 'dns');
+  if (
+    /^(ERR_TLS_|ERR_SSL_|CERT_|UNABLE_TO_VERIFY_|UNABLE_TO_GET_ISSUER_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN)/.test(
+      name,
+    )
+  )
+    return (trace.networkError = 'tls');
+  if (
+    [
+      'ECONNREFUSED',
+      'ECONNRESET',
+      'ENETUNREACH',
+      'EHOSTUNREACH',
+      'ETIMEDOUT',
+      'EPIPE',
+      'UND_ERR_SOCKET',
+      'UND_ERR_CONNECT_TIMEOUT',
+    ].includes(name)
+  )
+    return (trace.networkError = 'connection');
+  trace.networkError = 'unknown';
+  return 'transport_error';
 }
 
 // Bound decoded bytes even for chunked or compressed responses.
 async function readBody(res: Response, signal: AbortSignal, trace?: Diagnostic) {
+  const started = performance.now();
+  const record = () => {
+    if (trace) trace.bodyMs ??= performance.now() - started;
+  };
   const reader = res.body?.getReader();
   let length = 0,
     raw = '';
   const decoder = new TextDecoder();
   if (reader) {
     const cancel = () => {
+      record();
       void reader.cancel().catch(() => {});
     };
     signal.addEventListener('abort', cancel, { once: true });
@@ -118,6 +155,7 @@ async function readBody(res: Response, signal: AbortSignal, trace?: Diagnostic) 
         raw += decoder.decode(value, { stream: true });
       }
     } finally {
+      record();
       signal.removeEventListener('abort', cancel);
       reader.releaseLock();
     }
@@ -163,6 +201,7 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
       const id = env.CLOUDFLARE_ACCOUNT_ID,
         secret = env.CLOUDFLARE_API_TOKEN,
         model = models[task];
+      const start = performance.now();
       const res = await request(
         'https://api.cloudflare.com/client/v4/accounts/' + id + '/ai/run/' + model,
         {
@@ -187,7 +226,10 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
         void res.body?.cancel().catch(() => {});
         return { status: 504 };
       }
-      if (trace) trace.httpStatus = res.status || null;
+      if (trace) {
+        trace.headersMs = performance.now() - start;
+        trace.httpStatus = res.status || null;
+      }
       if (res.status !== 200) {
         if (trace) {
           trace.reason = 'http_error';
@@ -200,8 +242,9 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
       try {
         data = await readBody(res, signal, trace);
       } catch (error) {
-        if (trace)
-          trace.reason ??= error instanceof SyntaxError ? 'invalid_json' : networkReason(error);
+        if (trace && !signal.aborted)
+          trace.reason ??=
+            error instanceof SyntaxError ? 'invalid_json' : networkReason(error, trace);
         return { status: 502 };
       }
       if (
@@ -283,14 +326,18 @@ export class Generation {
     count(this.metrics[task].fallback, reason, n);
   }
   async generate(task: Task, spec: Spec, trace: Diagnostic, paceHighlight = false) {
+    const entered = performance.now();
     const response = await this.call(task, spec.prompt, trace, spec.factIds, paceHighlight);
+    trace.admissionMs ??= performance.now() - entered;
     const m = this.metrics[task];
     if (trace.httpStatus === 200) m.http200++;
     if (!response.text) {
       count(m.unavailable, trace.reason ?? 'internal');
       return { verdict: 'unavailable', status: response.status } as const;
     }
+    const validationStart = performance.now();
     const checked = spec.check(response.text);
+    trace.validationMs = performance.now() - validationStart;
     if (!checked.ok) {
       trace.reason = checked.reason;
       count(m.rejected, checked.reason);
@@ -307,10 +354,12 @@ export class Generation {
     factIds?: string[],
     paceHighlight = false,
   ) {
+    const admissionStart = performance.now();
     // Tests may inject short deadlines. Only the guarded CLI supplies an override
     // in normal use. Provider configuration must still be valid.
     const timeout =
       this.timeout ?? (this.provider.timeoutMs ? this.provider.timeoutMs(task) : defaults[task]);
+    if (trace) trace.timeoutMs = timeout;
     if (timeout === null || !Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 15000) {
       if (trace) trace.reason = 'timeout_config';
       return { status: 503 };
@@ -381,6 +430,8 @@ export class Generation {
           await db.query(
             "UPDATE ai_control SET next_highlight=clock_timestamp()+interval '60 seconds'",
           );
+        // If COMMIT loses its connection the reservation outcome is unknown.
+        if (trace && reserved) trace.reserved = null;
         return reserved;
       });
       if (!ok) {
@@ -388,13 +439,23 @@ export class Generation {
         return { status: 503 };
       }
       this.counts[task]++;
+      if (trace) {
+        trace.reserved = true;
+        trace.admissionMs = performance.now() - admissionStart;
+      }
       this.metrics[task].reserved++;
       const controller = new AbortController();
       const started = performance.now();
       const transport: Diagnostic = { httpStatus: null };
       const expire = (): Reply => {
         // Reading an optional error code must not undo an observed rate limit.
-        transport.reason ??= 'deadline';
+        if (transport.reason !== 'http_error') transport.reason = 'deadline';
+        transport.deadlinePhase =
+          transport.headersMs === undefined
+            ? 'before_headers'
+            : transport.bodyMs === undefined
+              ? 'body'
+              : 'processing';
         controller.abort();
         return { status: transport.httpStatus === 429 ? 429 : 504 };
       };
@@ -412,7 +473,7 @@ export class Generation {
         if (!controller.signal.aborted && performance.now() - started >= timeout)
           response = expire();
       } catch (error) {
-        transport.reason ??= networkReason(error);
+        transport.reason ??= networkReason(error, transport);
         throw error;
       } finally {
         clearTimeout(timer);

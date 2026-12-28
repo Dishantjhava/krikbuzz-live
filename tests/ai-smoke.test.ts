@@ -93,6 +93,16 @@ async function check(fake: typeof fetch, options: Options = {}, args = [guard]) 
           'refusalPresent',
           'totalTokens',
           'latencyMs',
+          'timeoutMs',
+          'admissionMs',
+          'headersMs',
+          'bodyMs',
+          'validationMs',
+          'reserved',
+          'deadlineExpired',
+          'deadlinePhase',
+          'networkError',
+          'rateLimited',
         ].includes(k),
       ),
     ).toBe(true);
@@ -192,7 +202,19 @@ it.each([
       ok: accepted,
       attempts: [task],
       reservations: [task],
-      rows: [{ reason: accepted ? 'accepted' : 'deadline' }],
+      rows: [
+        {
+          reason: accepted ? 'accepted' : 'deadline',
+          reserved: true,
+          deadlineExpired: !accepted,
+          timeoutMs: override ?? { ask: 6000, summary: 8000, commentary: 4000 }[task],
+          admissionMs: 0,
+          headersMs: accepted ? delay : null,
+          bodyMs: accepted ? 0 : null,
+          deadlinePhase: accepted ? null : 'before_headers',
+          validationMs: accepted ? 0 : null,
+        },
+      ],
     });
     expect(cancelled).toBe(accepted ? 0 : 1);
     expect(vi.getTimerCount()).toBe(0);
@@ -224,7 +246,19 @@ it('uses a configured task deadline across both header and body waits', async ()
       ok: false,
       attempts: ['ask'],
       reservations: ['ask'],
-      rows: [{ reason: 'deadline', latencyMs: 1000, httpStatus: 200 }],
+      rows: [
+        {
+          reason: 'deadline',
+          latencyMs: 1000,
+          httpStatus: 200,
+          headersMs: 900,
+          bodyMs: 100,
+          deadlineExpired: true,
+          deadlinePhase: 'body',
+          reserved: true,
+          validationMs: null,
+        },
+      ],
     });
     expect(cancelled).toBe(1);
   } finally {
@@ -586,6 +620,65 @@ it('keeps an observed 429 and shared cooldown even when the diagnostic body stal
   });
 });
 
+it('reports only allowlisted transport categories and actually measured stages', async () => {
+  for (const [code, category] of [
+    ['EAI_AGAIN', 'dns'],
+    ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'tls'],
+    ['ERR_TLS_CERT_ALTNAME_INVALID', 'tls'],
+    ['ECONNRESET', 'connection'],
+    [canary, 'unknown'],
+  ]) {
+    const result = await check(
+      async () => {
+        throw new Error(canary, { cause: { code } });
+      },
+      {},
+      single,
+    );
+    expect(result).toMatchObject({
+      attempts: ['commentary'],
+      rows: [
+        {
+          stage: 'transport',
+          reserved: true,
+          networkError: category,
+          headersMs: null,
+          bodyMs: null,
+          validationMs: null,
+          deadlineExpired: false,
+        },
+      ],
+    });
+  }
+  const denied = await check(line, { blocked: 'budget' }, single);
+  expect(denied.rows[0]).toMatchObject({
+    reserved: false,
+    admissionMs: expect.any(Number),
+    headersMs: null,
+    bodyMs: null,
+    validationMs: null,
+    deadlineExpired: false,
+  });
+  const limited = await check(async () => new Response(canary, { status: 429 }), {}, single);
+  expect(limited.rows[0]).toMatchObject({
+    reserved: true,
+    rateLimited: true,
+    headersMs: expect.any(Number),
+    bodyMs: expect.any(Number),
+    validationMs: null,
+  });
+  const malformed = await check(
+    async () => new Response('{"success":false,"success":true,"result":{"response":"Four!"}}'),
+    {},
+    single,
+  );
+  expect(malformed.rows[0]).toMatchObject({
+    reason: 'invalid_json',
+    reserved: true,
+    httpStatus: 200,
+    validationMs: null,
+  });
+});
 it('separates DNS, connection and deadline failures without a retry', async () => {
   for (const reason of ['dns', 'connection', 'deadline']) {
     const r = await check(
