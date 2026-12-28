@@ -200,14 +200,16 @@ it('keeps scoring through timeout and local overload without moving the answer p
   }, 600);
   try {
     await play(t.db.pool, 6);
-    const pending = Array.from({ length: 3 }, () => t.ask('score'));
+    const pending = ['score', 'top scorer', 'sixes'].map((q) => t.ask(q));
     await entered;
-    expect((await t.post('score')).statusCode).toBe(429);
+    expect((await t.post('boundaries')).statusCode).toBe(429);
     await play(t.db.pool, 4);
-    for (const answer of await Promise.all(pending)) {
+    const answers = await Promise.all(pending);
+    expect(answers[0]!.answer).toContain('6/0');
+    for (const answer of answers) {
       expect(answer.source).toBe('Scorebook');
       expect(answer.evidence?.book.through).toBe(1);
-      expect(answer.answer).toContain('6/0');
+      expect(answer.evidence?.book.balls).toHaveLength(1);
     }
     expect((await t.ask('score')).answer).toContain('10/0');
     expect(t.ai!.counts.ask).toBe(4);
@@ -361,5 +363,82 @@ it('rejects a wickets answer across rollover', async () => {
     expect((await post('Australia wickets taken')).statusCode).toBe(409);
   } finally {
     await close();
+  }
+});
+
+it('accepts common leaderboard phrasing without guessing a scope', () => {
+  const order = ['IND', 'AUS'] as const;
+  for (const q of [
+    'Who has the most runs?',
+    "Who's the top scorer?",
+    'Who has most runs?',
+    'Most runs?',
+  ])
+    expect(interpret(q, 2, [...order])).toEqual({ tool: 'leader', innings: 2 });
+  expect(interpret('Who has the most runs for India?', 2, [...order])).toEqual({
+    tool: 'leader',
+    innings: 1,
+  });
+  for (const q of [
+    'Who has the most runs ever?',
+    'Who has the most runs tomorrow?',
+    'Most runs in an over?',
+  ])
+    expect(typeof interpret(q, 2, [...order])).toBe('string');
+});
+
+it('serves 20 concurrent scorebook questions without disabling the per-client limit', async () => {
+  const t = await setup();
+  try {
+    await play(t.db.pool, 4, 6, 0);
+    const questions = [
+      'score',
+      'top scorer',
+      'wickets',
+      'boundaries',
+      'sixes',
+      'fours',
+      'last four overs',
+      'target',
+      'Shubman Gill runs',
+      'India score',
+    ];
+    const replies = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => t.post(questions[i % 10]!)),
+    );
+    expect(replies.map((r) => r.statusCode)).toEqual(Array(20).fill(200));
+    for (const response of replies) expect(response.json().answer).toBeTruthy();
+    for (let i = 0; i < 10; i++) expect((await t.post('score')).statusCode).toBe(200);
+    expect((await t.post('boundaries')).statusCode).toBe(429);
+  } finally {
+    await t.close();
+  }
+});
+
+it('coalesces equivalent questions at the same sequence and separates public response shapes', async () => {
+  const t = await setup(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    return { status: 200, text: '{"tool":"leader","innings":1}' };
+  });
+  try {
+    await play(t.db.pool, 4);
+    const replies = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        i % 2 ? t.post('Top scorer?', '/api/matches/demo/ask') : t.post('Who has the most runs?'),
+      ),
+    );
+    expect(t.ai!.counts.ask).toBe(1);
+    for (const [i, r] of replies.entries()) {
+      expect(r.statusCode).toBe(200);
+      const row = r.json();
+      expect(row.answer).toContain('4 runs from 1');
+      if (i % 2) expect(Object.keys(row)).toEqual(['answer']);
+      else expect(row).toMatchObject({ source: 'Fixture', evidence: { book: { through: 1 } } });
+    }
+    await play(t.db.pool, 6);
+    expect((await t.ask('Top scorer?')).answer).toContain('10 runs from 2');
+    expect(t.ai!.counts.ask).toBe(2);
+  } finally {
+    await t.close();
   }
 });

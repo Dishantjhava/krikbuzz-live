@@ -6,6 +6,7 @@ import { batting, oversOf, type Book, type Answer, type Focus } from '../shared/
 import { bookAt } from './book.ts';
 import type { Diagnostic, Generation } from './generation.ts';
 
+import { WorkQueue } from './admission.ts';
 import { tools } from './ai-schema.ts';
 const planFields = z.strictObject({
   tool: z.string(),
@@ -50,7 +51,7 @@ function wicketPlan(q: string, current: number, order: Team[]): Plan | string | 
 const rules: [Plan['tool'], RegExp][] = [
   [
     'leader',
-    /^(?:(?:who (?:is|was) )?(?:the )?(?:top|highest)(?: run)? scorer|who (?:has )?(?:made|scored|got) (?:the )?most runs|sabse (?:zyada|jyada) run kisne banaye|सबसे ज्यादा रन किसने बनाए)$/u,
+    /^(?:(?:who(?: is| was|'s) )?(?:the )?(?:top|highest)(?: run)? scorer|(?:who (?:has |(?:has )?(?:made|scored|got) ))?(?:the )?most runs|sabse (?:zyada|jyada) run kisne banaye|सबसे ज्यादा रन किसने बनाए)$/u,
   ],
   ['score', /^(?:(?:current|live|team) )?score(?: now| so far)?$|^score kya hai$/],
   ['boundaries', /^boundaries(?: have been hit| hit)?$/],
@@ -271,7 +272,50 @@ export function answerAt(book: Book, p: Plan): Answer {
 
 export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
   const cache = new Map<string, { value: Answer; expires: number }>();
-  let busy = 0;
+  type Outcome = { value: Answer } | { status: number; error: string };
+  const pending = new Map<string, Promise<Outcome | undefined>>();
+  const work = new WorkQueue(4, 24, 1000);
+  let readers = 0;
+  let snapshot: Promise<Match> | undefined;
+
+  // Only share a snapshot while its SQL read is running. Never serve it on a timer.
+  function readMatch() {
+    return (snapshot ??= pool
+      .query<{ snapshot: Match }>("SELECT snapshot FROM matches WHERE id='demo'")
+      .then((result) => result.rows[0]!.snapshot)
+      .finally(() => {
+        snapshot = undefined;
+      }));
+  }
+
+  async function compute(key: string, m: Match, q: string, p: Plan): Promise<Outcome> {
+    let source = 'Scorebook';
+    if (ai) {
+      const trace: Diagnostic = { httpStatus: null };
+      const task = askTask(q, m.innings.length, p, battingOrder(m));
+      const response = await ai.call('ask', task.prompt, trace);
+      if (response.status === 429)
+        return { status: 429, error: 'Match assistant unavailable. Try again shortly.' };
+      if (trace.reason === 'database')
+        return { status: 503, error: 'Scorebook temporarily unavailable.' };
+      if (response.text) {
+        if (!task.check(response.text).ok)
+          return { value: { answer: 'I could not verify that interpretation. Please rephrase.' } };
+        source = ai.provider.source;
+      }
+    }
+    const value = answerAt(await bookAt(pool, m, p.innings), p);
+    const check = await pool.query(
+      "SELECT 1 FROM matches WHERE id='demo' AND (snapshot->>'round')::int=$1",
+      [m.round],
+    );
+    if (!check.rowCount) return { status: 409, error: 'The round changed. Ask again.' };
+    value.source = source;
+    if (cache.size >= 64) cache.delete(cache.keys().next().value!);
+    cache.set(key, { value, expires: Date.now() + 5000 });
+    return { value };
+  }
+
   app.post<{ Params: { id: string } }>(
     '/api/matches/:id/ask',
     { bodyLimit: 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
@@ -284,12 +328,15 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
       if (!body.success || !query.success)
         return reply.code(400).send({ error: 'Enter a short match question.' });
       if (req.params.id !== 'demo') return reply.code(404).send({ error: 'Unknown match.' });
-      if (busy >= 6) return reply.code(429).send({ error: 'Busy. Try again shortly.' });
+      if (readers >= 64)
+        return reply
+          .header('Retry-After', '1')
+          .code(429)
+          .send({ error: 'Busy. Try again shortly.' });
       const send = (a: Answer) => (query.data.evidence ? a : { answer: a.answer });
-      busy++;
+      readers++;
       try {
-        const m: Match = (await pool.query("SELECT snapshot FROM matches WHERE id='demo'")).rows[0]
-          .snapshot;
+        const m = await readMatch();
         const q = body.data.question,
           current = m.innings.length,
           order = battingOrder(m),
@@ -299,45 +346,28 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
         const key = JSON.stringify([m.id, m.round, m.seq, p]),
           hit = cache.get(key);
         if (hit && hit.expires > Date.now()) return send(hit.value);
-        let verified = p;
-        let source = 'Scorebook';
-        if (ai) {
-          // Only reach this point with an independently understood, unambiguous question.
-          const trace: Diagnostic = { httpStatus: null };
-          const task = askTask(q, current, p, order),
-            replyAI = await ai.call('ask', task.prompt, trace);
-          if (replyAI.status === 429)
-            return reply
-              .code(429)
-              .send({ error: 'Match assistant unavailable. Try again shortly.' });
-          if (trace.reason === 'database')
-            return reply.code(503).send({ error: 'Scorebook temporarily unavailable.' });
-          if (replyAI.text) {
-            const checked = task.check(replyAI.text);
-            if (!checked.ok)
-              return send({ answer: 'I could not verify that interpretation. Please rephrase.' });
-            verified = checked.plan;
-            source = ai.provider.source;
-          }
+        // Share only the validated plan at this exact round and sequence.
+        // Each caller still receives its own requested evidence shape.
+        let task = pending.get(key);
+        if (!task) {
+          task = work.run(() => compute(key, m, q, p)).finally(() => pending.delete(key));
+          pending.set(key, task);
         }
-        const result = answerAt(await bookAt(pool, m, verified.innings), verified);
-        if (
-          !(
-            await pool.query(
-              "SELECT 1 FROM matches WHERE id='demo' AND (snapshot->>'round')::int=$1",
-              [m.round],
-            )
-          ).rowCount
-        )
-          return reply.code(409).send({ error: 'The round changed. Ask again.' });
-        result.source = source;
-        if (cache.size >= 64) cache.delete(cache.keys().next().value!);
-        cache.set(key, { value: result, expires: Date.now() + 5000 });
-        return send(result);
+        const result = await task;
+        if (!result)
+          return reply
+            .header('Retry-After', '1')
+            .code(429)
+            .send({ error: 'Busy. Try again shortly.' });
+        if ('error' in result) {
+          if (result.status === 429) reply.header('Retry-After', '1');
+          return reply.code(result.status).send({ error: result.error });
+        }
+        return send(result.value);
       } catch {
         return reply.code(503).send({ error: 'Scorebook temporarily unavailable.' });
       } finally {
-        busy--;
+        readers--;
       }
     },
   );
