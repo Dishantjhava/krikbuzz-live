@@ -1,0 +1,42 @@
+{
+  "network": "loopback",
+  "time": "2026-12-28T10:38:18.909Z",
+  "durationMs": 15005,
+  "score": {
+    "expected": 360,
+    "received": 360,
+    "applied": 360,
+    "missing": 0,
+    "rawDuplicates": 0,
+    "suppressed": 0,
+    "duplicateApplied": 0,
+    "outOfOrder": 0,
+    "mismatch": 0,
+    "invalid": 0,
+    "unexpected": 0
+  },
+  "chatConnected": 60,
+  "insightDrops": 0,
+  "askSuccess": 20,
+  "askMs": {
+    "n": 20,
+    "min": 134.65,
+    "mean": 141.32,
+    "median": 136.49,
+    "p95": 150.58,
+    "p99": 151.13,
+    "max": 151.13
+  },
+  "readSuccess": 40,
+  "loginSuccess": 12,
+  "loginRateLimited": 3,
+  "loginMs": {
+    "n": 12,
+    "min": 134.5,
+    "mean": 168.89,
+    "median": 169.97,
+    "p95": 198.75,
+    "p99": 198.75,
+    "max": 198.75
+  }
+}
