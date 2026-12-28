@@ -446,11 +446,19 @@ withMatch(
     await expect(line).toContainText('Scorebook');
     await demo.completeLines();
     await expect(line).toContainText('Fixture');
+    await expect(page.locator('.feed [data-seq="55"]')).toContainText('Scorebook');
     await expect(filter).toBeFocused();
     expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThan(2);
     await page.reload();
     await expect(line).toContainText('A single!');
     await expect(line).toHaveCount(1);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await demo.play(4);
+    await expect(page.locator('.feed [data-seq="56"]')).toContainText('FOUR!');
+    await expect(line).toContainText('Fixture');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
   },
 );
 

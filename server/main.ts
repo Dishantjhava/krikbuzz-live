@@ -43,7 +43,9 @@ const publisher = redisPublisher((error) => {
 }, process.env.REDIS_CHANNEL_PREFIX);
 const stopOutbox = startOutbox(pool, publisher.publish, app.log);
 const stopSettlement = startSettlement(pool, (message) => app.log.warn(message));
-const stopWriter = ai ? startWriter(ai) : async () => {};
+const stopWriter = ai
+  ? startWriter(ai, process.env.AI_COMMENTARY_MODE === 'highlights' ? 'highlights' : 'every')
+  : async () => {};
 // Cumulative per-process totals, with no request, prompt or user identifiers.
 let lastReport = JSON.stringify(ai?.metrics);
 function reportGeneration() {

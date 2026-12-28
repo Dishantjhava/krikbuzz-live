@@ -145,6 +145,56 @@ it('publishes only the validated provider wording and keeps a rejected wicket on
   }
 });
 
+it('paces only important deliveries across competing workers and restarts without a retry queue', async () => {
+  const db = await testDatabase();
+  const { pool } = db;
+  let calls = 0;
+  const worker = () =>
+    new Generation(
+      pool,
+      {
+        source: 'Fixture',
+        run: async () => {
+          calls++;
+          return { status: 503 };
+        },
+      },
+      { commentary: 2, ask: 1, summary: 1 },
+    );
+  const queue = async () =>
+    pool.query("UPDATE ai_work SET state='pending' WHERE task='commentary' AND attempts=0");
+  try {
+    await play(pool, 2, 4, 6);
+    await queue();
+    await Promise.all([processOne(worker(), 'highlights'), processOne(worker(), 'highlights')]);
+    expect(calls).toBe(1);
+    const next = worker();
+    await processOne(next, 'highlights');
+    expect(next.metrics.commentary.fallback).toEqual({ ordinary: 1 });
+    await play(pool, 'W');
+    await queue();
+    await processOne(next, 'highlights');
+    expect(next.metrics.commentary.fallback).toMatchObject({ paced: 1 });
+    await pool.query('UPDATE ai_control SET next_highlight=now()');
+    await play(pool, ...Array<'W'>(9).fill('W'), 6, 6);
+    await queue();
+    // A short chase ends on an ordinary single.
+    await play(pool, 1);
+    await queue();
+    await processOne(next, 'highlights');
+    expect(calls).toBe(2);
+    expect(next.metrics.commentary.reserved).toBe(1);
+    await pool.query('UPDATE ai_control SET next_highlight=now()');
+    while (await processOne(next, 'highlights')) {}
+    expect(next.metrics.commentary.fallback.budget).toBeGreaterThan(0);
+    expect(calls).toBe(2);
+    expect((await pool.query("SELECT 1 FROM ai_work WHERE state='pending'")).rowCount).toBe(0);
+    expect((await pool.query('SELECT calls FROM ai_usage')).rows).toEqual([{ calls: 2 }]);
+  } finally {
+    await db.close();
+  }
+});
+
 it('upgrades 006 without spending on history and rolls back work with the ball', async () => {
   const db = await testDatabase({ applyMigrations: false });
   try {

@@ -56,6 +56,7 @@ it('uses two units by default and refuses empty prompts and malformed budgets be
     expect(ai.counts.ask).toBe(0);
     for (let i = 0; i < 5; i++) await ai.call('ask', 'valid');
     expect(ai.counts.ask).toBe(4);
+    expect(generationLimits({ AI_COMMENTARY_MODE: 'typo' }).commentary).toBeNaN();
     for (const units of ['0x2', '1e1', ' 2'])
       expect(generationLimits({ AI_GENERATION_UNITS: units }).ask).toBeNaN();
   } finally {

@@ -29,6 +29,8 @@ export const stages = {
   database: 'admission',
   budget: 'admission',
   cooldown: 'admission',
+  ordinary: 'admission',
+  paced: 'admission',
   dns: 'transport',
   connection: 'transport',
   deadline: 'transport',
@@ -226,6 +228,7 @@ export function generationLimits(env: NodeJS.ProcessEnv): Limits {
     const raw = env['AI_' + task.toUpperCase() + '_DAILY_LIMIT'];
     if (raw !== undefined) caps[task] = /^\d+$/.test(raw) ? Number(raw) : NaN;
   }
+  if (!['every', 'highlights'].includes(env.AI_COMMENTARY_MODE ?? 'every')) caps.commentary = NaN;
   return caps;
 }
 
@@ -263,8 +266,8 @@ export class Generation {
   fallback(task: Task, reason: Reason = 'internal', n = 1) {
     count(this.metrics[task].fallback, reason, n);
   }
-  async generate(task: Task, spec: Spec, trace: Diagnostic) {
-    const response = await this.call(task, spec.prompt, trace, spec.factIds);
+  async generate(task: Task, spec: Spec, trace: Diagnostic, paceHighlight = false) {
+    const response = await this.call(task, spec.prompt, trace, spec.factIds, paceHighlight);
     const m = this.metrics[task];
     if (trace.httpStatus === 200) m.http200++;
     if (!response.text) {
@@ -281,7 +284,13 @@ export class Generation {
     m.validated++;
     return { verdict: 'validated', value: checked.value, status: response.status } as const;
   }
-  async call(task: Task, input: string, trace?: Diagnostic, factIds?: string[]) {
+  async call(
+    task: Task,
+    input: string,
+    trace?: Diagnostic,
+    factIds?: string[],
+    paceHighlight = false,
+  ) {
     if (
       !input.trim() ||
       (task === 'summary' &&
@@ -322,14 +331,19 @@ export class Generation {
     this.busy[task]++;
     try {
       const ok = await transaction(this.pool, async (db) => {
+        const paced = paceHighlight && task === 'commentary';
         const gate = await db.query(
-          'SELECT cooldown<=clock_timestamp() AS ok FROM ai_control FOR UPDATE',
+          'SELECT cooldown<=clock_timestamp() AS ok, next_highlight<=clock_timestamp() AS due FROM ai_control FOR UPDATE',
         );
         if (!gate.rows[0]?.ok) {
           if (trace) trace.reason = gate.rows[0] ? 'cooldown' : 'database';
           return false;
         }
-        return !!(
+        if (paced && !gate.rows[0].due) {
+          if (trace) trace.reason = 'paced';
+          return false;
+        }
+        const reserved = !!(
           await db.query(
             `INSERT INTO ai_usage(day,task,reserved,calls)
      VALUES((clock_timestamp() AT TIME ZONE 'UTC')::date,$1,$2,1)
@@ -338,6 +352,12 @@ export class Generation {
             [task, reserve, cap],
           )
         ).rowCount;
+        // The control row remains locked until both changes commit. No provider I/O here.
+        if (paced && reserved)
+          await db.query(
+            "UPDATE ai_control SET next_highlight=clock_timestamp()+interval '60 seconds'",
+          );
+        return reserved;
       });
       if (!ok) {
         if (trace) trace.reason ??= 'budget';

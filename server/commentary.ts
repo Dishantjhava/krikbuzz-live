@@ -23,6 +23,7 @@ export type Work = {
   claim: string;
   task: 'commentary' | 'summary';
   event: Ball;
+  ends_innings: boolean;
 };
 export async function claim(pool: Pool) {
   // The lease and attempt limit also cover a provider call interrupted by process death.
@@ -33,7 +34,8 @@ export async function claim(pool: Pool) {
  ), taken AS (UPDATE ai_work w SET claim=gen_random_uuid(),attempts=attempts+1,available_at=clock_timestamp()+interval '12 seconds'
  FROM next n WHERE (w.match_id,w.task,w.seq)=(n.match_id,n.task,n.seq)
  RETURNING w.match_id,w.seq,w.task,w.claim)
- SELECT t.*,b.event FROM taken t JOIN balls b USING(match_id,seq)`);
+ SELECT t.*,b.event, EXISTS(SELECT 1 FROM innings_recaps r WHERE r.match_id=t.match_id AND r.seq=t.seq) AS ends_innings
+ FROM taken t JOIN balls b USING(match_id,seq)`);
   return rows[0];
 }
 export async function finish(pool: Pool, w: Work, result: unknown, source: string) {
@@ -55,20 +57,31 @@ export async function finish(pool: Pool, w: Work, result: unknown, source: strin
     ).rowCount === 1
   );
 }
-export async function processOne(ai: Generation) {
+type Policy = 'every' | 'highlights';
+export async function processOne(ai: Generation, policy: Policy = 'every') {
   const w = await claim(ai.pool);
   if (!w) return false;
+  const paced = policy === 'highlights' && w.task === 'commentary';
+  if (paced && !w.ends_innings && !['W', 4, 6].includes(w.event.outcome)) {
+    if (await finish(ai.pool, w, undefined, 'Scorebook')) ai.fallback(w.task, 'ordinary');
+    return true;
+  }
   const spec =
     w.task === 'summary'
       ? summaryTask((await frozen(ai.pool, w.match_id, Number(w.seq)))!)
       : lineTask(w.event);
   const trace: Diagnostic = { httpStatus: null };
-  const response = await ai.generate(w.task, spec, trace);
-  const saved = await finish(ai.pool, w, response.value, ai.provider.source);
+  const response = await ai.generate(w.task, spec, trace, paced);
+  const saved = await finish(
+    ai.pool,
+    w,
+    response.value,
+    response.verdict === 'validated' ? ai.provider.source : 'Scorebook',
+  );
   if (saved && response.verdict !== 'validated') ai.fallback(w.task, trace.reason);
   return true;
 }
-export function startWriter(ai: Generation) {
+export function startWriter(ai: Generation, policy: Policy = 'every') {
   let stopped = false,
     timer: NodeJS.Timeout | undefined,
     clean = 0;
@@ -84,7 +97,7 @@ export function startWriter(ai: Generation) {
         for (const row of expired.rows) ai.fallback(row.task, 'expired');
         clean = Date.now() + 5000;
       }
-      if (!stopped && (await processOne(ai))) delay = 0;
+      if (!stopped && (await processOne(ai, policy))) delay = 0;
     } catch {
       delay = 1500;
     }
