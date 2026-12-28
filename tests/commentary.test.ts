@@ -263,6 +263,86 @@ it('recovers expired claims, fences stale writes, ignores invented results and s
     await db.close();
   }
 });
+it('does not spend twice when a reserved worker loses its lease before saving', async () => {
+  const db = await testDatabase();
+  const { pool } = db;
+  let started!: () => void, resume!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const release = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let calls = 0;
+  const first = new Generation(pool, {
+    source: 'Fixture',
+    run: async () => {
+      calls++;
+      started();
+      await release;
+      return { status: 200, text: 'Four!' };
+    },
+  });
+  const next = new Generation(pool, {
+    source: 'Fixture',
+    run: async () => {
+      calls++;
+      return { status: 200, text: 'Four runs!' };
+    },
+  });
+  try {
+    await play(pool, 4);
+    await pool.query("UPDATE ai_work SET state='pending'");
+    const pending = processOne(first);
+    await entered;
+    expect(pool.totalCount).toBe(pool.idleCount);
+    await pool.query('UPDATE ai_work SET available_at=now()');
+    await processOne(next);
+    resume();
+    await pending;
+    expect(calls).toBe(1);
+    expect((await pool.query('SELECT calls FROM ai_usage')).rows).toEqual([{ calls: 1 }]);
+    expect((await pool.query('SELECT state,result,source FROM ai_work')).rows).toEqual([
+      { state: 'fallback', result: null, source: 'Scorebook' },
+    ]);
+    expect(await processOne(next)).toBe(false);
+  } finally {
+    resume();
+    await db.close();
+  }
+});
+it('rolls back the reservation when the pending claim expired before admission', async () => {
+  const db = await testDatabase();
+  const { pool } = db;
+  let calls = 0;
+  try {
+    await play(pool, 4);
+    await pool.query("UPDATE ai_work SET state='pending'");
+    const old = await claim(pool);
+    await pool.query('UPDATE ai_work SET available_at=now()');
+    const current = await claim(pool);
+    const ai = new Generation(pool, {
+      source: 'Fixture',
+      run: async () => {
+        calls++;
+        return { status: 200, text: 'Four!' };
+      },
+    });
+    const result = await ai.generate(
+      'commentary',
+      lineTask(old!.event),
+      { httpStatus: null },
+      false,
+      old!,
+    );
+    expect(result.verdict).toBe('unavailable');
+    expect(calls).toBe(0);
+    expect((await pool.query('SELECT 1 FROM ai_usage')).rowCount).toBe(0);
+    expect(await finish(pool, current!, undefined, 'Scorebook')).toBe(true);
+  } finally {
+    await db.close();
+  }
+});
 it('keeps scoring through delayed inference, shutdown and provider outage and repairs the final line without hints', async () => {
   const db = await testDatabase(),
     { pool } = db;

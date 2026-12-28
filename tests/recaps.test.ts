@@ -7,6 +7,45 @@ import { claim, processOne } from '../server/commentary.ts';
 import { Generation } from '../server/generation.ts';
 import { frozen, summaryTask, recapReader } from '../server/recaps.ts';
 const wickets = Array<'W'>(10).fill('W');
+it('keeps three verified highlights after cancellation and discards a late recap', async () => {
+  const db = await testDatabase();
+  const { pool } = db;
+  let aborted = 0;
+  let complete!: () => void;
+  try {
+    await play(pool, 4, ...wickets);
+    await pool.query("UPDATE ai_work SET state='pending' WHERE task='summary'");
+    const original = (await recapReader(pool)())[0]!;
+    const ai = new Generation(
+      pool,
+      {
+        source: 'Fixture',
+        run: async (_, __, signal, ___, ids) => {
+          signal.addEventListener('abort', () => aborted++);
+          await new Promise<void>((resolve) => {
+            complete = resolve;
+          });
+          return { status: 200, text: JSON.stringify({ ids: ids!.slice(-3), style: 'short' }) };
+        },
+      },
+      2,
+      50,
+    );
+    await processOne(ai);
+    complete();
+    await play(pool, 6, 0);
+    expect(aborted).toBe(1);
+    expect(ai.counts.summary).toBe(1);
+    expect((await recapReader(pool)()).find((c) => c.through === 11)).toMatchObject({
+      source: 'Scorebook',
+      story: original.story,
+    });
+    expect(original.story.moments).toHaveLength(3);
+    expect(await processOne(ai)).toBe(false);
+  } finally {
+    await db.close();
+  }
+});
 it('freezes at 120 legal balls and ten wickets before rollover, preserves ties and ignores duplicate writes', async () => {
   const db = await testDatabase(),
     { pool } = db;

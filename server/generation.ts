@@ -292,6 +292,8 @@ export function generationLimits(env: NodeJS.ProcessEnv): Limits {
 }
 
 type Reason = keyof typeof stages;
+type WorkerClaim = { match_id: string; seq: string; claim: string };
+class LostClaim extends Error {}
 type Spec = {
   prompt: string;
   factIds?: string[];
@@ -325,9 +327,15 @@ export class Generation {
   fallback(task: Task, reason: Reason = 'internal', n = 1) {
     count(this.metrics[task].fallback, reason, n);
   }
-  async generate(task: Task, spec: Spec, trace: Diagnostic, paceHighlight = false) {
+  async generate(
+    task: Task,
+    spec: Spec,
+    trace: Diagnostic,
+    paceHighlight = false,
+    worker?: WorkerClaim,
+  ) {
     const entered = performance.now();
-    const response = await this.call(task, spec.prompt, trace, spec.factIds, paceHighlight);
+    const response = await this.call(task, spec.prompt, trace, spec.factIds, paceHighlight, worker);
     trace.admissionMs ??= performance.now() - entered;
     const m = this.metrics[task];
     if (trace.httpStatus === 200) m.http200++;
@@ -353,6 +361,7 @@ export class Generation {
     trace?: Diagnostic,
     factIds?: string[],
     paceHighlight = false,
+    worker?: WorkerClaim,
   ) {
     const admissionStart = performance.now();
     // Tests may inject short deadlines. Only the guarded CLI supplies an override
@@ -430,6 +439,17 @@ export class Generation {
           await db.query(
             "UPDATE ai_control SET next_highlight=clock_timestamp()+interval '60 seconds'",
           );
+        if (reserved && worker) {
+          // Record the admitted prompt version with the debit. Expiry before
+          // this fence rolls back the debit. Renew only the current lease.
+          const marked = await db.query(
+            `UPDATE ai_work SET version=$5,available_at=clock_timestamp()+interval '12 seconds'
+             WHERE match_id=$1 AND task=$2 AND seq=$3 AND claim=$4 AND state='pending'
+             AND version IS NULL AND available_at>clock_timestamp()`,
+            [worker.match_id, task, worker.seq, worker.claim, promptVersion(task)],
+          );
+          if (!marked.rowCount) throw new LostClaim();
+        }
         // If COMMIT loses its connection the reservation outcome is unknown.
         if (trace && reserved) trace.reserved = null;
         return reserved;
@@ -491,8 +511,8 @@ export class Generation {
         return { status: 503 };
       }
       return response;
-    } catch {
-      if (trace) trace.reason ??= 'database';
+    } catch (error) {
+      if (trace) trace.reason ??= error instanceof LostClaim ? 'expired' : 'database';
       this.counts.errors++;
       return { status: 503 };
     } finally {

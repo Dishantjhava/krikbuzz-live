@@ -24,6 +24,7 @@ export type Work = {
   task: 'commentary' | 'summary';
   event: Ball;
   ends_innings: boolean;
+  version: string | null;
 };
 export async function claim(pool: Pool) {
   // The lease and attempt limit also cover a provider call interrupted by process death.
@@ -33,7 +34,7 @@ export async function claim(pool: Pool) {
     ORDER BY task DESC,seq DESC LIMIT 1 FOR UPDATE SKIP LOCKED
  ), taken AS (UPDATE ai_work w SET claim=gen_random_uuid(),attempts=attempts+1,available_at=clock_timestamp()+interval '12 seconds'
  FROM next n WHERE (w.match_id,w.task,w.seq)=(n.match_id,n.task,n.seq)
- RETURNING w.match_id,w.seq,w.task,w.claim)
+ RETURNING w.match_id,w.seq,w.task,w.claim,w.version)
  SELECT t.*,b.event, EXISTS(SELECT 1 FROM innings_recaps r WHERE r.match_id=t.match_id AND r.seq=t.seq) AS ends_innings
  FROM taken t JOIN balls b USING(match_id,seq)`);
   return rows[0];
@@ -61,6 +62,12 @@ type Policy = 'every' | 'highlights';
 export async function processOne(ai: Generation, policy: Policy = 'every') {
   const w = await claim(ai.pool);
   if (!w) return false;
+  // A pending row with a prompt version already spent its reservation.
+  // A crashed provider call may have completed remotely. Never resubmit it.
+  if (w.version !== null) {
+    if (await finish(ai.pool, w, undefined, 'Scorebook')) ai.fallback(w.task, 'expired');
+    return true;
+  }
   const paced = policy === 'highlights' && w.task === 'commentary';
   if (paced && !w.ends_innings && !['W', 4, 6].includes(w.event.outcome)) {
     if (await finish(ai.pool, w, undefined, 'Scorebook')) ai.fallback(w.task, 'ordinary');
@@ -71,7 +78,7 @@ export async function processOne(ai: Generation, policy: Policy = 'every') {
       ? summaryTask((await frozen(ai.pool, w.match_id, Number(w.seq)))!)
       : lineTask(w.event);
   const trace: Diagnostic = { httpStatus: null };
-  const response = await ai.generate(w.task, spec, trace, paced);
+  const response = await ai.generate(w.task, spec, trace, paced, w);
   const saved = await finish(
     ai.pool,
     w,
