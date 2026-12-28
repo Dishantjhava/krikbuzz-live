@@ -220,7 +220,8 @@ export function Story({ match }: { match: Snapshot }) {
     if (!question.trim() || blocked) return;
     const controller = new AbortController();
     request.current = controller;
-    const timer = setTimeout(() => controller.abort(), 9000);
+    // Allow the 8 s provider ceiling, a 1 s queue and time for Scorebook and HTTP.
+    const timer = setTimeout(() => controller.abort(), 12000);
     wait(true);
     set(question);
     fail('');

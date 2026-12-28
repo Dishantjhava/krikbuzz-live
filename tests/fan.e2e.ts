@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { settleNext } from '../server/settlement.ts';
 import { picks } from './overs.ts';
 import serveStatic from '@fastify/static';
@@ -1381,6 +1381,38 @@ withMatch(
         { flag: 'wx' },
       );
     }
+  },
+);
+
+withMatch(
+  'Ask waits for a delayed Scorebook answer and cancels a stalled request without retry',
+  async ({ page, demo }) => {
+    await page.goto(demo.url);
+    const field = page.getByLabel('Match question');
+    await expect(field).toBeVisible();
+    await page.clock.install();
+    const held: Route[] = [];
+    await page.route('**/ask?evidence=1', (route) => {
+      held.push(route);
+    });
+    await field.fill('Who has the most runs?');
+    await field.press('Enter');
+    await expect.poll(() => held.length).toBe(1);
+    await page.clock.fastForward(9500);
+    const card = page.locator('.ask-card');
+    await expect(card).toContainText('Checking');
+    await demo.play(4);
+    await expect(page.locator('.total')).toContainText('61/1');
+    await held[0]!.continue();
+    await expect(card).toContainText('Scorebook');
+    await field.press('Enter');
+    await expect.poll(() => held.length).toBe(2);
+    await page.clock.fastForward(12001);
+    await expect(card.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
+    await expect(field).toHaveValue('Who has the most runs?');
+    await held[1]!.abort();
+    await page.clock.fastForward(3000);
+    expect(held).toHaveLength(2);
   },
 );
 
