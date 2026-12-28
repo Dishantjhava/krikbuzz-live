@@ -4,7 +4,7 @@ A real-time match centre for a simulated India vs Australia T20, with live scori
 
 **Submitted app** · https://krikbuzz-live-n8gq.onrender.com (free hosting, so the first load after idle can be slow)
 
-This branch adds post-submission improvements to Ask, login capacity and AI diagnostics. [Run the new branch locally](docs/review.md) to review them. Create your own fan account to try predictions and chat.
+This checkout includes local improvements since the submission tag at `6cda502`. [Review locally](docs/review.md) to try them. Create your own fan account to try predictions and chat.
 
 ![Krikbuzz Live match centre](docs/screenshots/match-centre.png)
 
@@ -54,11 +54,16 @@ PostgreSQL is the source of truth. Redis only signals that something changed, an
 
 Generation is disabled to stay within a free budget. Commentary, Ask and highlights currently use deterministic scorebook logic.
 
+**Local AI follow-up.** Automatic generation still defaults to off. After migration 009, `AI_COMMENTARY_MODE=highlights` lets the worker try at most one eligible wicket, four, six or innings finish per minute. The default `every` policy attempts recent deliveries while capacity remains. Both use the same UTC ledger as the optional smoke CLI. Two units allow eight commentary, four Ask and two summary reservations per day.
+
+Try “How many runs did Suryakumar Yadav score in the first innings, and how many legal deliveries did he face?” and open **Show the balls**. Statistics always come from stored deliveries. The UI distinguishes interpretation from the Scorebook calculation. A selected recap stays pinned while newer innings arrive. [Review the counters and limits](ARCHITECTURE.md#operator-evidence) before considering a live provider check. Synthetic fixture results cannot verify Cloudflare access or cost.
+
 ## Verification
 
 | Test | Result |
 | --- | --- |
-| Branch checks | 182 Vitest tests and 24 Chromium tests passed |
+| Local AI follow-up | 191 Vitest tests and 26 Chromium tests passed |
+| Two local gateways with synthetic AI | 10,000 of 10,000 score receipts, p95 117.48 ms |
 | Local mixed burst on this branch | 60 viewers, 360/360 score receipts, 20/20 Scorebook answers |
 | Local, 50 clients and 200 balls | 10,000 of 10,000 receipts, max 193.88 ms |
 | Deployed, 50 clients and 10 balls (external test) | 500 of 500 receipts, P95 149 ms |

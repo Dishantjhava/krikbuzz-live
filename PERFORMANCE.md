@@ -1,5 +1,30 @@
 # Krikbuzz Live performance
 
+## AI follow-up · local verification
+
+At `416934a` the 15.017-second burst applied 360 of 360 scores across 60 viewers with zero missing, duplicated, misordered or mismatched events. All 60 chat connections held and zero insight streams dropped. The server returned 20 of 20 Scorebook answers (p95 258.80 ms), 40 of 40 reads, 12 successful logins (p95 393.69 ms) and three expected login rate limits. The driver and caveats match the earlier comparison below.
+
+The first mixed AI run (`ai-20261228173827516-failed.json`) **failed**. At 241 MiB free, below the 256 MiB memory guard, it stopped after 81 of 200 deliveries. All 4,050 score receipts matched, 17 fixture answers were correct and no recap had run. The partial sample cannot establish full acceptance. No threshold was lowered.
+
+The separate repeat at `a441f0c` (`ai-20261228174844706.json`) passed in 516.71 seconds with a minimum of 589 MiB free. Two processes, 25 viewers each and two Redis subscriptions delivered 10,000 of 10,000 scores from 200 acknowledged balls. Missing, duplicate, out-of-order and mismatched counts were all zero. Recomputing from recorded timestamps and the nearest clock offset gave median 66.97 ms, p95 117.48 ms, p99 232.10 ms and maximum 261.67 ms (5.21 ms margin). The largest generation gap was 2,667 ms. These are loopback client callbacks before rendering.
+
+The repeat used the existing **synthetic** high-capacity test configuration with every-delivery processing. All 200 shared fixture lines matched on 50 streams, all 40 Ask answers checked out, one recap completed and 1,920 of 1,920 approved chat callbacks arrived. There were zero live model calls. This workload does not measure provider latency, highlight-mode frequency, public network performance or capacity beyond the tested fan count. The timestamped reports for this follow-up remain local in `benchmarks/ai/`.
+
+In the separate `ai-faults-20261228174208340.json` run, four viewers applied all 24 scores. Reconnecting to gateway B from sequence 1 took 14.94 ms to the final replay callback. With no subsequent ball, three deliberately suppressed notifications took up to 506.36 ms from before generation to the last callback. The slow reader closed. Both gateways served the same recovered line after one fixture call and rejected the expired claim. Each harness reported cleanup of its disposable schema, subscriptions and watermark.
+
+### Cost planning only
+
+Multiply assumed input and output tokens by the respective Neurons per million tokens in [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), then divide by one million. Input estimates include formatting overhead. Output estimates use completion caps for generation and an illustrative 64 tokens for moderation.
+
+| Task | Assumed input / output | Neurons per million input / output | Estimated Neurons per attempt |
+| --- | ---: | ---: | ---: |
+| Granite commentary | 512 / 48 | 1,542 / 10,158 | 1.28 |
+| Gemma Ask | 1,024 / 120 | 9,091 / 27,273 | 12.58 |
+| Gemma recap | 1,536 / 220 | 9,091 / 27,273 | 19.96 |
+| Llama Guard moderation | 1,024 / 64 | 44,003 / 2,730 | 45.23 |
+
+Using unrounded rates, one smoke per generation task would total about 33.82 Neurons. One further demo attempt each would bring that to 67.65. Eight commentary, four Ask and two recap attempts would be about 100.47 per database per UTC day. A separate 100 moderation attempts would add about 4,523.38. Generation left off consumes no automatic generation allowance. Local and hosted attempts can share the same provider account. The published free allowance is 10,000 Neurons per day. On Workers Paid excess usage is listed at $0.011 per 1,000 Neurons. These are estimates. Only provider reporting can verify actual account use, including other applications and timeouts.
+
 ## Mixed traffic on loopback · 28 December 2026
 
 The same [burst driver](tests/load/burst.ts) ran on the submitted source and on the new server changes. Run `npm run test:burst` with local PostgreSQL and Redis. One ephemeral Node process held 60 score sockets, 60 chat sockets and 60 insights streams for 15 seconds. Six fixture deliveries came from the test database. Gateway reconciliation delivered the updates. This exercise bypasses the usual simulator and outbox publisher. AI generation was off.

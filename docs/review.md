@@ -1,6 +1,6 @@
 # Reviewing the post-submission branch
 
-The submitted Git baseline is `6cda502`. The public Render link represents the submitted deployment. Work here stays on `post-submission`. Keep the remote main branch unchanged during judging.
+The submission tag points to `6cda502`. The public Render link represents the submitted deployment. The AI follow-up is local work on `main`. Keep the remote and tag unchanged during review.
 
 ## Windows setup
 
@@ -54,21 +54,31 @@ npm.cmd run test:ai:faults
 1. Stop the local server. Add the server-only Cloudflare settings from [the template](../.env.example) to the existing ignored `.env`. Keep its database and secret values intact. Use an account token scoped to Workers AI. Keep generation disabled while checking.
 2. Run `npm.cmd run ai:status`. For each task check `issue` is null, `cooldown` is false and `remaining` is positive. The output excludes the secret and does not verify token permissions. Fix the named setting or wait for a UTC reset as appropriate.
 3. Verify free allowance and billing settings in the Cloudflare dashboard. A PostgreSQL reservation is an attempt, never a guarantee of free usage. Local and Render databases track separate counters and can draw on one provider account.
-4. Only after confirming the allowance, use the following in the setup terminal. The smoke command uses synthetic cricket facts and makes up to three real requests, stopping at the first failure. The local start below also permits automatic generation until the limits are reached.
+4. Only after confirming the allowance, run the following lines **one task at a time**. Each smoke can make one real request with automatic generation off. The flag acknowledges your dashboard check. It cannot guarantee free usage. Stop unless you see `verdict: validated` in the JSON and exit 0. Recheck the dashboard and status before continuing.
 
 ```powershell
 $env:AI_GENERATION_ENABLED='false'
 $env:AI_GENERATION_UNITS='2'
-npm.cmd run smoke:ai -- --confirmed-free
-if ($LASTEXITCODE -eq 0) {
-    $env:AI_GENERATION_ENABLED='true'
-    try { npm.cmd start } finally { $env:AI_GENERATION_ENABLED='false' }
-}
+npm.cmd run ai:status
+
+npm.cmd run smoke:ai -- --confirmed-free --task=ask
+$LASTEXITCODE
+npm.cmd run ai:status
+
+npm.cmd run smoke:ai -- --confirmed-free --task=summary
+$LASTEXITCODE
+npm.cmd run ai:status
+
+npm.cmd run smoke:ai -- --confirmed-free --task=commentary
+$LASTEXITCODE
+npm.cmd run ai:status
 ```
 
-Expect three `validated` results and exit code 0. A `budget` result happens before inference. A `deadline` leaves provider processing uncertain. For `invalid_plan_json` or other validation failures, keep generation off, retain only redacted diagnostics, and keep the validation rules intact. To test just Ask after a correction, append `--task=ask` to the smoke command.
+A `budget` result happens before inference. A `deadline` leaves provider processing uncertain. On any failure, keep generation off, retain only redacted diagnostics and review the reason. Do not automatically retry. Keep generation disabled after success until actual costs and quality have been reviewed.
 
 With two units the default UTC daily ceilings are 8 commentary, 4 Ask and 2 summary attempts, including smoke calls. The simulator can exhaust commentary within seconds. Set an individual `AI_*_DAILY_LIMIT` to zero to disable that task. Moderation has its own `AI_DAILY_REQUESTS` limit. Missing moderation settings prevent publication. Never reset the ledger to work around a limit.
+
+For a separately approved demonstration, use a fresh local shell. Start only if each lane has exactly one used attempt today, the default caps apply, cooldowns are clear and the dashboard allows another attempt in each lane. Avoid crossing midnight UTC. Use `AI_COMMENTARY_MODE=highlights` and lower all three daily limits to `2` in that shell. That leaves one more attempt per lane. Start the local server with generation enabled only for the demo. Existing pending work under 90 seconds old may consume the allowance. Stop within ten minutes, close the shell and restart with generation off. Results may stay on Scorebook. Never clear the counters.
 
 ## Before a separate staging release
 

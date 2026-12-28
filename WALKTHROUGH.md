@@ -2,6 +2,15 @@
 
 ## A short demonstration of the follow-up branch
 
+**Local review.** The submitted deployment has generation off. Use the isolated browser fixtures to demonstrate optional upgrades without contacting a model. A `Fixture` label identifies synthetic output.
+
+- Watch one numbered delivery. Scorebook appears immediately. A later line may change the words on that row. PostgreSQL keeps the score and the worker can only bind the recorded batter and bowler. Highlight mode leaves ordinary deliveries alone.
+- Ask “How many runs did Suryakumar Yadav score in the first innings, and how many legal deliveries did he face?” after he has batted. Open **Show the balls**. A wide adds to the team, a bye counts as a legal delivery and neither credits the batter with runs. Compare “Yadav runs” to see why a full name matters.
+- Select a previous innings. Open all three highlights by keyboard and check the round, innings and final sequence. The model may order fact IDs. The scorebook supplies their values, links and wording. **Back to live** focuses the current score.
+- A reservation records permission to try. HTTP 200 records a reply. Validation records a usable choice. A stale worker can still lose the right to save it. Show these differences in the [operator notes](ARCHITECTURE.md#operator-evidence).
+
+### Other review checks
+
 1. Ask “Who has the most runs?” and open **Show the balls**. Compare the answer to the batting card. The match, round, sequence and question plan identify the answer. A new ball changes the key. Each fan can request a different evidence format.
 2. Ask “Fastest ball?” The simulator records no speed measurement. Explain why the answer must say so. A valid model response can select a supported calculation, while the server computes the numbers.
 3. Show the [burst comparison](PERFORMANCE.md). The server can share repeated questions. The same IP still has a limit. When the server sends 429 the app keeps the draft and waits before allowing a manual retry. Scores continue independently.
