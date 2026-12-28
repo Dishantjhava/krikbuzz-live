@@ -1,3 +1,4 @@
+import { credentialIssue } from './credentials.ts';
 import type { Pool } from 'pg';
 import { responseFormat } from './ai-schema.ts';
 import { transaction } from './database.ts';
@@ -109,7 +110,13 @@ async function readBody(res: Response, signal: AbortSignal, trace?: Diagnostic) 
   if (trace && Number.isSafeInteger(code) && code >= 0) trace.cloudflareCode = code;
   return body;
 }
+export function configurationIssue(env: NodeJS.ProcessEnv, task: Task) {
+  const model = env['AI_' + task.toUpperCase() + '_MODEL'] ?? models[task];
+  if (model !== models[task]) return 'model';
+  return credentialIssue(env);
+}
 export type Provider = {
+  configurationIssue?: (task: Task) => ReturnType<typeof configurationIssue>;
   source: 'Workers AI' | 'Fixture';
   run: (
     task: Task,
@@ -122,20 +129,16 @@ export type Provider = {
 export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
   return {
     source: 'Workers AI',
+    configurationIssue: (task) => configurationIssue(env, task),
     async run(task, prompt, signal, trace, factIds) {
-      const id = env.CLOUDFLARE_ACCOUNT_ID,
-        secret = env.CLOUDFLARE_API_TOKEN;
-      const model = env['AI_' + task.toUpperCase() + '_MODEL'] ?? models[task];
-      if (model !== models[task] || !id || !/^[a-f0-9]{32}$/i.test(id) || !secret) {
-        if (trace)
-          trace.reason =
-            model !== models[task]
-              ? 'model'
-              : !id || !/^[a-f0-9]{32}$/i.test(id)
-                ? 'account'
-                : 'credential';
+      const issue = configurationIssue(env, task);
+      if (issue) {
+        if (trace) trace.reason = issue;
         return { status: 0 };
       }
+      const id = env.CLOUDFLARE_ACCOUNT_ID,
+        secret = env.CLOUDFLARE_API_TOKEN,
+        model = models[task];
       const res = await request(
         'https://api.cloudflare.com/client/v4/accounts/' + id + '/ai/run/' + model,
         {
@@ -208,7 +211,7 @@ function limitsForUnits(units: number): Limits {
 
 // The CLI and all gateways must apply the same caps to the same UTC ledger.
 export function generationLimits(env: NodeJS.ProcessEnv): Limits {
-  const caps = limitsForUnits(Number(env.AI_GENERATION_UNITS ?? 20));
+  const caps = limitsForUnits(Number(env.AI_GENERATION_UNITS ?? 2));
   if (!Number.isFinite(caps.ask)) return caps;
   for (const task of Object.keys(caps) as Task[]) {
     const raw = env['AI_' + task.toUpperCase() + '_DAILY_LIMIT'];
@@ -242,6 +245,11 @@ export class Generation {
     // ON CONFLICT guards updates only. Never insert the first call for a disabled lane.
     if (cap === 0) {
       if (trace) trace.reason = 'budget';
+      return { status: 503 };
+    }
+    const issue = this.provider.configurationIssue?.(task);
+    if (issue) {
+      if (trace) trace.reason = issue;
       return { status: 503 };
     }
     if (this.busy[task] >= (task === 'ask' ? 3 : 1)) {

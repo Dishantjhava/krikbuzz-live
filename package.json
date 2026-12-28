@@ -15,6 +15,7 @@
     "test:day4": "node --import tsx tests/load/day4.ts",
     "test:ai": "node --import tsx tests/load/day4.ts --ai",
     "test:ai:faults": "node --import tsx tests/load/ai-faults.ts",
+    "ai:status": "node --env-file=.env --import tsx scripts/ai-status.ts",
     "smoke:ai": "node --env-file=.env --import tsx scripts/ai.ts",
     "smoke:moderation": "node --env-file=.env --import tsx scripts/moderation.ts",
     "test:redis": "vitest run tests/redis.test.ts",

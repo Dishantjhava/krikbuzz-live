@@ -9,7 +9,7 @@ import { startSimulator } from './matches.ts';
 import { startOutbox } from './outbox.ts';
 import { redisPublisher } from './publication.ts';
 import { startSettlement } from './settlement.ts';
-import { cloudflare } from './moderation.ts';
+import { moderationSettings } from './moderation.ts';
 import { Generation, workersAI, generationLimits } from './generation.ts';
 import { startWriter } from './commentary.ts';
 
@@ -27,16 +27,7 @@ const ai = enabled
   : undefined;
 pool.on('error', (error) => console.error('Idle database connection closed', error.message));
 await migrate(pool);
-const app = await createApi(
-  pool,
-  secret,
-  {
-    moderate: cloudflare(process.env),
-    daily: Number(process.env.AI_DAILY_REQUESTS ?? 100),
-  },
-  ai,
-  limits,
-);
+const app = await createApi(pool, secret, moderationSettings(process.env), ai, limits);
 installGateway(app, pool);
 const serve = process.argv.includes('--serve');
 if (serve) {

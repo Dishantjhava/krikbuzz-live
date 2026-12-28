@@ -1,3 +1,4 @@
+import { credentialIssue } from './credentials.ts';
 import { z } from 'zod';
 
 export type Outcome = 'allow' | 'block' | 'unavailable';
@@ -47,20 +48,26 @@ const envelope = z.object({
   }),
 });
 export const guardModel = '@cf/meta/llama-guard-3-8b';
+export function moderationIssue(env: NodeJS.ProcessEnv) {
+  return credentialIssue(env) ?? (env.AI_MODERATION_MODEL === guardModel ? undefined : 'model');
+}
+export function moderationSettings(env: NodeJS.ProcessEnv) {
+  const daily = Number(env.AI_DAILY_REQUESTS ?? 100);
+  if (moderationIssue(env) || !Number.isSafeInteger(daily) || daily < 1 || daily > 2147483647)
+    return;
+  return { moderate: cloudflare(env), daily };
+}
 export function cloudflare(
   env: NodeJS.ProcessEnv,
   request: typeof fetch = fetch,
   timeout = 3500,
 ): Moderator {
-  const {
-    CLOUDFLARE_ACCOUNT_ID: id,
-    CLOUDFLARE_API_TOKEN: token,
-    AI_MODERATION_MODEL: model,
-  } = env;
+  const { CLOUDFLARE_ACCOUNT_ID: id, CLOUDFLARE_API_TOKEN: token } = env;
+  const issue = moderationIssue(env);
   return async (text) => {
     let status = 0;
     try {
-      if (!id || !/^[a-f0-9]{32}$/i.test(id) || !token || model !== guardModel) throw Error();
+      if (issue) throw Error();
       const response = await request(
         'https://api.cloudflare.com/client/v4/accounts/' + id + '/ai/run/' + guardModel,
         {

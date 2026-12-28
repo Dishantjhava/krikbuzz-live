@@ -210,7 +210,7 @@ it('distinguishes configuration and database errors, exhausted budget and active
   expect(missing).toMatchObject({
     ok: false,
     attempts: [],
-    reservations: ['commentary'],
+    reservations: [],
     rows: [{ reason: 'credential', httpStatus: null }],
   });
   const invalid = await check(line, { units: 0 });
