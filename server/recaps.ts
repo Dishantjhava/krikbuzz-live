@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { styles } from './ai-schema.ts';
+import { parseUnambiguous } from './ai-text.ts';
 import type { Pool } from 'pg';
 import type { Match } from '../shared/cricket.ts';
 import { batting, oversOf, sum, type Book, type Moment, type Recap } from '../shared/book.ts';
@@ -126,11 +127,17 @@ export function summaryTask(book: Book) {
     prompt:
       'Return JSON only. Order exactly three different supplied fact IDs in ids. Use style full for sentences or short for captions. Facts ' +
       JSON.stringify(options.map(({ id, clause }) => ({ id, clause }))),
+    check(raw: string) {
+      const value = this.validate(raw);
+      return value
+        ? ({ ok: true, value } as const)
+        : ({ ok: false, reason: 'content_rejected' } as const);
+    },
     validate(raw: string) {
       try {
         const parsed = z
           .strictObject({ ids: z.array(z.string()).length(3), style: z.enum(styles) })
-          .parse(JSON.parse(raw));
+          .parse(parseUnambiguous(raw));
         if (new Set(parsed.ids).size !== 3) return;
         const chosen = parsed.ids.map((id) => options.find((o) => o.id === id));
         if (chosen.every((m) => m !== undefined)) return compose(chosen, parsed.style);

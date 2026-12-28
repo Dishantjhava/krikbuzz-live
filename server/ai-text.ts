@@ -1,4 +1,20 @@
 type Fields = Record<string, unknown>;
+
+// JSON.parse silently keeps the last duplicate. Count members after parsing valid JSON:
+// an escaped spelling of the same key still collapses to one member in the reviver.
+export function parseUnambiguous(raw: string): unknown {
+  let members = 0;
+  const parsed = JSON.parse(raw, function (key, value) {
+    if (!Array.isArray(this)) members++;
+    return value;
+  });
+  // The reviver also visits the synthetic root. Match whole strings so embedded
+  // JSON in a message is counted only when we parse the message itself.
+  let keys = 0;
+  for (const token of raw.matchAll(/"(?:[^"\\]|\\.)*"\s*:?/g)) if (token[0].endsWith(':')) keys++;
+  if (keys + 1 !== members) throw new SyntaxError('Ambiguous JSON');
+  return parsed;
+}
 export type TextShape = 'response' | 'choices' | 'both' | 'other' | 'none';
 type Failure =
   | 'missing_text'

@@ -8,6 +8,7 @@ import type { Diagnostic, Generation } from './generation.ts';
 
 import { WorkQueue } from './admission.ts';
 import { tools } from './ai-schema.ts';
+import { parseUnambiguous } from './ai-text.ts';
 const planFields = z.strictObject({
   tool: z.string(),
   innings: z.number().int().min(1).max(2),
@@ -145,7 +146,7 @@ export function askTask(question: string, current: number, expected: Plan, order
     check(raw: string) {
       let value: unknown;
       try {
-        value = JSON.parse(raw);
+        value = parseUnambiguous(raw);
       } catch {
         return { ok: false, reason: 'invalid_plan_json' } as const;
       }
@@ -161,7 +162,7 @@ export function askTask(question: string, current: number, expected: Plan, order
       if (p.tool !== expected.tool) return { ok: false, reason: 'wrong_operation' } as const;
       if (p.innings !== expected.innings) return { ok: false, reason: 'wrong_innings' } as const;
       if (p.player !== expected.player) return { ok: false, reason: 'wrong_player' } as const;
-      return { ok: true, plan: p } as const;
+      return { ok: true, value: p } as const;
     },
   };
 }
@@ -290,19 +291,17 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
 
   async function compute(key: string, m: Match, q: string, p: Plan): Promise<Outcome> {
     let source = 'Scorebook';
+    const trace: Diagnostic = { httpStatus: null };
     if (ai) {
-      const trace: Diagnostic = { httpStatus: null };
       const task = askTask(q, m.innings.length, p, battingOrder(m));
-      const response = await ai.call('ask', task.prompt, trace);
+      const response = await ai.generate('ask', task, trace);
       if (response.status === 429)
         return { status: 429, error: 'Match assistant unavailable. Try again shortly.' };
       if (trace.reason === 'database')
         return { status: 503, error: 'Scorebook temporarily unavailable.' };
-      if (response.text) {
-        if (!task.check(response.text).ok)
-          return { value: { answer: 'I could not verify that interpretation. Please rephrase.' } };
-        source = ai.provider.source;
-      }
+      if (response.verdict === 'rejected')
+        return { value: { answer: 'I could not verify that interpretation. Please rephrase.' } };
+      if (response.verdict === 'validated') source = ai.provider.source;
     }
     const value = answerAt(await bookAt(pool, m, p.innings), p);
     const check = await pool.query(
@@ -311,6 +310,7 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
     );
     if (!check.rowCount) return { status: 409, error: 'The round changed. Ask again.' };
     value.source = source;
+    if (source === 'Scorebook') ai?.fallback('ask', trace.reason);
     if (cache.size >= 64) cache.delete(cache.keys().next().value!);
     cache.set(key, { value, expires: Date.now() + 5000 });
     return { value };

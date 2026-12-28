@@ -377,6 +377,59 @@ it('distinguishes invalid JSON, wrong shape, missing and empty text, limits and 
     });
   }
 });
+
+it('rejects conflicting duplicate plan fields even with a valid last value', async () => {
+  const result = await check(
+    async () => choices('{"tool":"score","tool":"leader","innings":1}'),
+    {},
+    [guard, '--task=ask'],
+  );
+  expect(result.ok).toBe(false);
+});
+
+it.each(['commentary', 'ask', 'summary'] as const)(
+  'fails closed for %s on malformed, stalled, limited and exhausted requests',
+  async (task) => {
+    const args = [guard, '--task=' + task];
+    const malformed = await check(
+      async () => success({ choices: [{ message: { reasoning_content: canary, content: null } }] }),
+      {},
+      args,
+    );
+    expect(malformed).toMatchObject({
+      ok: false,
+      attempts: [task],
+      rows: [{ reason: 'missing_text', httpStatus: 200 }],
+    });
+    const limited = await check(async () => new Response(null, { status: 429 }), {}, args);
+    expect(limited).toMatchObject({
+      ok: false,
+      cooldown: true,
+      attempts: [task],
+      rows: [{ reason: 'http_error', httpStatus: 429 }],
+    });
+    let aborted = false;
+    const stalled = await check(
+      (_, init) =>
+        new Promise((_, reject) =>
+          init!.signal!.addEventListener('abort', () => {
+            aborted = true;
+            reject(Error(canary));
+          }),
+        ),
+      { timeout: 20 },
+      args,
+    );
+    expect(aborted).toBe(true);
+    expect(stalled).toMatchObject({ ok: false, attempts: [task], rows: [{ reason: 'deadline' }] });
+    expect(await check(line, { blocked: 'budget' }, args)).toMatchObject({
+      ok: false,
+      reservations: [],
+      attempts: [],
+      rows: [{ reason: 'budget' }],
+    });
+  },
+);
 it('reports only bounded commentary reasons and stops the combined run on rejection', async () => {
   for (const [text, reason] of [
     ['Six!', 'outcome_mismatch'],

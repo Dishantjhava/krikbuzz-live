@@ -2,7 +2,7 @@ import { credentialIssue } from './credentials.ts';
 import type { Pool } from 'pg';
 import { responseFormat } from './ai-schema.ts';
 import { transaction } from './database.ts';
-import { extractText, type TextShape, type Completion } from './ai-text.ts';
+import { extractText, parseUnambiguous, type TextShape, type Completion } from './ai-text.ts';
 export const models = {
   commentary: '@cf/ibm-granite/granite-4.0-h-micro',
   ask: '@cf/google/gemma-4-26b-a4b-it',
@@ -14,7 +14,7 @@ export function promptVersion(task: Task) {
 }
 const output = { commentary: 48, ask: 120, summary: 220 };
 export type Reply = { status: number; text?: string; tokens?: number };
-// Optional, local to one CLI attempt. Only constant categories and validated numbers
+// Local to one attempt. Only constant categories and validated numbers
 // cross this boundary. HTTP responses to fans never include this object.
 export const stages = {
   settings: 'configuration',
@@ -23,6 +23,8 @@ export const stages = {
   credential: 'configuration',
   units: 'configuration',
   input_limit: 'admission',
+  invalid_input: 'admission',
+  expired: 'local',
   busy: 'admission',
   database: 'admission',
   budget: 'admission',
@@ -105,7 +107,11 @@ async function readBody(res: Response, signal: AbortSignal, trace?: Diagnostic) 
       reader.releaseLock();
     }
   }
-  const body = JSON.parse(raw + decoder.decode());
+  const body = parseUnambiguous(raw + decoder.decode()) as {
+    success?: unknown;
+    errors?: unknown;
+    result?: { usage?: { total_tokens?: number } };
+  } | null;
   const code = Array.isArray(body?.errors) ? body.errors[0]?.code : undefined;
   if (trace && Number.isSafeInteger(code) && code >= 0) trace.cloudflareCode = code;
   return body;
@@ -187,8 +193,10 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
         if (trace) trace.reason ??= 'unsuccessful';
         return { status: 502 };
       }
-      const tokens = data.result?.usage?.total_tokens;
-      if (trace && Number.isSafeInteger(tokens) && tokens >= 0) trace.totalTokens = tokens;
+      const total = data.result?.usage?.total_tokens;
+      const tokens =
+        total !== undefined && Number.isSafeInteger(total) && total >= 0 ? total : undefined;
+      if (trace && tokens !== undefined) trace.totalTokens = tokens;
       const outputText = extractText(data.result, task === 'commentary', trace);
       if (trace) trace.shape = outputText.shape;
       if ('reason' in outputText) {
@@ -198,7 +206,7 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
       return {
         status: 200,
         text: outputText.text,
-        tokens: Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : undefined,
+        tokens,
       };
     },
   };
@@ -211,7 +219,8 @@ function limitsForUnits(units: number): Limits {
 
 // The CLI and all gateways must apply the same caps to the same UTC ledger.
 export function generationLimits(env: NodeJS.ProcessEnv): Limits {
-  const caps = limitsForUnits(Number(env.AI_GENERATION_UNITS ?? 2));
+  const rawUnits = env.AI_GENERATION_UNITS ?? '2';
+  const caps = limitsForUnits(/^\d+$/.test(rawUnits) ? Number(rawUnits) : NaN);
   if (!Number.isFinite(caps.ask)) return caps;
   for (const task of Object.keys(caps) as Task[]) {
     const raw = env['AI_' + task.toUpperCase() + '_DAILY_LIMIT'];
@@ -220,16 +229,70 @@ export function generationLimits(env: NodeJS.ProcessEnv): Limits {
   return caps;
 }
 
+type Reason = keyof typeof stages;
+type Spec = {
+  prompt: string;
+  factIds?: string[];
+  check: (text: string) => { ok: true; value: unknown } | { ok: false; reason: Reason };
+};
+type Reasons = Partial<Record<Reason, number>>;
+function metrics() {
+  return {
+    reserved: 0,
+    http200: 0,
+    validated: 0,
+    rejected: {} as Reasons,
+    unavailable: {} as Reasons,
+    fallback: {} as Reasons,
+  };
+}
+function count(byReason: Reasons, reason: Reason, n = 1) {
+  byReason[reason] = (byReason[reason] ?? 0) + n;
+}
+
 export class Generation {
+  readonly metrics = { ask: metrics(), commentary: metrics(), summary: metrics() };
   private busy = { ask: 0, summary: 0, commentary: 0 };
   readonly counts = { ask: 0, commentary: 0, summary: 0, errors: 0, tokens: 0 };
   constructor(
     readonly pool: Pool,
     readonly provider: Provider,
-    private daily: number | Limits = 20,
+    private daily: number | Limits = 2,
     private timeout = 4000,
   ) {}
+  fallback(task: Task, reason: Reason = 'internal', n = 1) {
+    count(this.metrics[task].fallback, reason, n);
+  }
+  async generate(task: Task, spec: Spec, trace: Diagnostic) {
+    const response = await this.call(task, spec.prompt, trace, spec.factIds);
+    const m = this.metrics[task];
+    if (trace.httpStatus === 200) m.http200++;
+    if (!response.text) {
+      count(m.unavailable, trace.reason ?? 'internal');
+      return { verdict: 'unavailable', status: response.status } as const;
+    }
+    const checked = spec.check(response.text);
+    if (!checked.ok) {
+      trace.reason = checked.reason;
+      count(m.rejected, checked.reason);
+      return { verdict: 'rejected', status: response.status } as const;
+    }
+    trace.reason = 'accepted';
+    m.validated++;
+    return { verdict: 'validated', value: checked.value, status: response.status } as const;
+  }
   async call(task: Task, input: string, trace?: Diagnostic, factIds?: string[]) {
+    if (
+      !input.trim() ||
+      (task === 'summary' &&
+        (!factIds ||
+          factIds.length < 3 ||
+          new Set(factIds).size !== factIds.length ||
+          factIds.some((id) => !id.trim())))
+    ) {
+      if (trace) trace.reason = 'invalid_input';
+      return { status: 503 };
+    }
     const prompt = promptVersion(task) + '\n' + input;
     const format = responseFormat(task, factIds);
     const reserve =
@@ -281,6 +344,7 @@ export class Generation {
         return { status: 503 };
       }
       this.counts[task]++;
+      this.metrics[task].reserved++;
       const controller = new AbortController();
       let timer: NodeJS.Timeout | undefined;
       let response: Reply;
@@ -308,6 +372,7 @@ export class Generation {
           "UPDATE ai_control SET cooldown=clock_timestamp()+interval '60 seconds'",
         );
       if (response.status !== 200 || !response.text) {
+        if (trace) trace.reason ??= response.status === 200 ? 'missing_text' : 'http_error';
         this.counts.errors++;
         return { status: 503 };
       }

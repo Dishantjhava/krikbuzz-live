@@ -1,13 +1,16 @@
 import type { Ball } from '../shared/cricket.ts';
 import type { Pool } from 'pg';
-import { Generation, promptVersion } from './generation.ts';
+import { Generation, promptVersion, type Diagnostic } from './generation.ts';
 import { checkLine, linePrompt } from './commentary-line.ts';
 import { frozen, summaryTask } from './recaps.ts';
 
 export function lineTask(b: Ball) {
   return {
     prompt: linePrompt(b),
-    check: (raw: string) => checkLine(b, raw),
+    check(raw: string) {
+      const result = checkLine(b, raw);
+      return result.ok ? ({ ok: true, value: result.line } as const) : result;
+    },
     validate: (raw: string) => {
       const result = checkLine(b, raw);
       return result.ok ? result.line : undefined;
@@ -59,18 +62,10 @@ export async function processOne(ai: Generation) {
     w.task === 'summary'
       ? summaryTask((await frozen(ai.pool, w.match_id, Number(w.seq)))!)
       : lineTask(w.event);
-  const response = await ai.call(
-    w.task,
-    spec.prompt,
-    undefined,
-    'factIds' in spec ? spec.factIds : undefined,
-  );
-  await finish(
-    ai.pool,
-    w,
-    response.text ? spec.validate(response.text) : undefined,
-    ai.provider.source,
-  );
+  const trace: Diagnostic = { httpStatus: null };
+  const response = await ai.generate(w.task, spec, trace);
+  const saved = await finish(ai.pool, w, response.value, ai.provider.source);
+  if (saved && response.verdict !== 'validated') ai.fallback(w.task, trace.reason);
   return true;
 }
 export function startWriter(ai: Generation) {
@@ -81,9 +76,12 @@ export function startWriter(ai: Generation) {
     let delay = 250;
     try {
       if (Date.now() >= clean) {
-        await ai.pool.query(`UPDATE ai_work SET state='fallback',claim=NULL WHERE ctid IN
+        const expired = await ai.pool.query<
+          Pick<Work, 'task'>
+        >(`UPDATE ai_work SET state='fallback',claim=NULL WHERE ctid IN
        (SELECT ctid FROM ai_work WHERE state='pending' AND available_at<=clock_timestamp()
-        AND (attempts>=2 OR created_at<=clock_timestamp()-interval '90 seconds') LIMIT 100 FOR UPDATE SKIP LOCKED)`);
+        AND (attempts>=2 OR created_at<=clock_timestamp()-interval '90 seconds') LIMIT 100 FOR UPDATE SKIP LOCKED) RETURNING task`);
+        for (const row of expired.rows) ai.fallback(row.task, 'expired');
         clean = Date.now() + 5000;
       }
       if (!stopped && (await processOne(ai))) delay = 0;

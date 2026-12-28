@@ -80,21 +80,7 @@ export async function runSmoke(
           trace.reason = 'smoke_expectation_mismatch';
         } else {
           session ??= open();
-          const response = await session.ai.call(
-            task,
-            spec.prompt,
-            trace,
-            'factIds' in spec ? spec.factIds : undefined,
-          );
-          if (response.text) {
-            if ('check' in spec) {
-              const result = spec.check(response.text);
-              trace.reason = result.ok ? 'accepted' : result.reason;
-            } else {
-              trace.reason = spec.validate(response.text) ? 'accepted' : 'content_rejected';
-            }
-            verdict = trace.reason === 'accepted' ? 'validated' : 'rejected';
-          }
+          verdict = (await session.ai.generate(task, spec, trace)).verdict;
         }
       } catch {
         trace.reason = session ? 'internal' : 'settings';

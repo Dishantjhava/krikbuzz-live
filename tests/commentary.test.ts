@@ -201,6 +201,13 @@ it('recovers expired claims, fences stale writes, ignores invented results and s
     for (let i = 0; i < 10; i++)
       expect((await app.inject('/api/matches/demo/insights')).json().lines).toHaveLength(2);
     expect(ai.counts.commentary).toBe(1);
+    expect(ai.metrics.commentary).toMatchObject({
+      reserved: 1,
+      http200: 0,
+      validated: 0,
+      rejected: { unsupported_phrase: 1 },
+      fallback: { unsupported_phrase: 1 },
+    });
   } finally {
     await app.close();
     await db.close();

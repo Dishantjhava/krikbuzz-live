@@ -48,6 +48,21 @@ it('shows separate, redacted daily reservations without spending any on missing 
   }
 });
 
+it('uses two units by default and refuses empty prompts and malformed budgets before reserving', async () => {
+  const db = await testDatabase();
+  try {
+    const ai = new Generation(db.pool, { source: 'Fixture', run: async () => ({ status: 503 }) });
+    await ai.call('ask', '   ');
+    expect(ai.counts.ask).toBe(0);
+    for (let i = 0; i < 5; i++) await ai.call('ask', 'valid');
+    expect(ai.counts.ask).toBe(4);
+    for (const units of ['0x2', '1e1', ' 2'])
+      expect(generationLimits({ AI_GENERATION_UNITS: units }).ask).toBeNaN();
+  } finally {
+    await db.close();
+  }
+});
+
 it('routes all three tasks through the real adapter with synthetic HTTP replies and a shared budget', async () => {
   const db = await testDatabase();
   const env = {
@@ -100,6 +115,15 @@ it('routes all three tasks through the real adapter with synthetic HTTP replies 
     expect((await ask('Who has the most runs?')).source).toBe('Workers AI');
     expect((await ask('score')).source).toBe('Scorebook');
     expect(requests).toHaveLength(3);
+    for (const task of ['ask', 'summary', 'commentary'] as const)
+      expect(ai.metrics[task]).toMatchObject({
+        reserved: 1,
+        http200: 1,
+        validated: 1,
+        rejected: {},
+      });
+    expect(ai.metrics.ask).toMatchObject({ unavailable: { budget: 1 }, fallback: { budget: 1 } });
+    expect(JSON.stringify(ai.metrics)).not.toContain('synthetic');
     expect(await status(db.pool, env)).toMatchObject({
       summary: { remaining: 0 },
       commentary: { remaining: 0 },

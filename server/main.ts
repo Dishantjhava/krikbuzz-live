@@ -44,6 +44,15 @@ const publisher = redisPublisher((error) => {
 const stopOutbox = startOutbox(pool, publisher.publish, app.log);
 const stopSettlement = startSettlement(pool, (message) => app.log.warn(message));
 const stopWriter = ai ? startWriter(ai) : async () => {};
+// Cumulative per-process totals, with no request, prompt or user identifiers.
+let lastReport = JSON.stringify(ai?.metrics);
+function reportGeneration() {
+  if (!ai) return;
+  const current = JSON.stringify(ai.metrics);
+  if (current !== lastReport) console.log('Generation totals', current);
+  lastReport = current;
+}
+const reporting = ai ? setInterval(reportGeneration, 60000).unref() : undefined;
 const stopSimulator = startSimulator(pool, (error) => app.log.error(error));
 let closing = false;
 async function shutdown() {
@@ -52,6 +61,8 @@ async function shutdown() {
   try {
     await Promise.all([stopSimulator(), stopOutbox(), stopSettlement(), stopWriter(), app.close()]);
   } finally {
+    clearInterval(reporting);
+    reportGeneration();
     publisher.close();
     await pool.end();
   }
