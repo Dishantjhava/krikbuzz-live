@@ -1278,3 +1278,39 @@ withMatch(
     }
   },
 );
+
+withMatch(
+  'Ask honours Retry-After without pausing the score or sending automatic retries',
+  async ({ page, demo }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    let calls = 0;
+    await page.route('**/ask?evidence=1', (route) => {
+      calls++;
+      if (calls === 1)
+        return route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '2' },
+          json: { error: 'Too many requests.' },
+        });
+      return route.continue();
+    });
+    await page.goto(demo.url);
+    const field = page.getByLabel('Match question');
+    await field.fill('Who has the most runs?');
+    await field.press('Enter');
+    const card = page.locator('.ask-card');
+    await expect(card).toContainText(/Retry in [12]s/);
+    await expect(card.getByRole('button', { name: 'Top scorer?' })).toBeDisabled();
+    await field.press('Enter');
+    await demo.play(4);
+    await expect(page.locator('.total')).toContainText('61/1');
+    await expect(field).toHaveValue('Who has the most runs?');
+    const again = card.getByRole('button', { name: 'Retry', exact: true });
+    await expect(again).toBeEnabled();
+    expect(calls).toBe(1);
+    await again.click();
+    await expect(card).toContainText('legal balls');
+    await expect(card).toContainText('Scorebook');
+    expect(calls).toBe(2);
+  },
+);

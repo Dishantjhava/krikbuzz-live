@@ -191,11 +191,25 @@ export function Story({ match }: { match: Snapshot }) {
     [error, fail] = useState(''),
     [result, show] = useState<Answer>(),
     [open, view] = useState<Evidence>();
+  const [retryAt, setRetryAt] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!retryAt) return;
+    function update() {
+      const left = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+      setSeconds(left);
+      if (!left) setRetryAt(0);
+    }
+    update();
+    const timer = setInterval(update, 500);
+    return () => clearInterval(timer);
+  }, [retryAt]);
+  const blocked = busy || retryAt > 0;
   const request = useRef<AbortController | null>(null);
   const composing = useRef(false);
   useEffect(() => () => request.current?.abort(), []);
   async function ask(question: string) {
-    if (!question.trim() || busy) return;
+    if (!question.trim() || blocked) return;
     const controller = new AbortController();
     request.current = controller;
     const timer = setTimeout(() => controller.abort(), 9000);
@@ -211,6 +225,14 @@ export function Story({ match }: { match: Snapshot }) {
         body: JSON.stringify({ question }),
         signal: controller.signal,
       });
+      if (res.status === 429) {
+        const delay = Number(res.headers.get('Retry-After'));
+        const duration = Number.isSafeInteger(delay) && delay > 0 ? Math.min(delay, 3600) : 1;
+        setSeconds(duration);
+        setRetryAt(Date.now() + duration * 1000);
+        fail('Too many questions at once.');
+        return;
+      }
       const answer = await res.json();
       if (!res.ok) fail(answer.error || 'Please try again.');
       else show(answer);
@@ -282,11 +304,11 @@ export function Story({ match }: { match: Snapshot }) {
             onChange={(e) => set(e.target.value)}
             readOnly={busy}
           />
-          <button disabled={busy || !q.trim()}>{busy ? 'Checking…' : 'Ask'}</button>
+          <button disabled={blocked || !q.trim()}>{busy ? 'Checking…' : 'Ask'}</button>
         </form>
         <div className="suggestions">
           {prompts.map((s) => (
-            <button key={s} aria-pressed={q === s} disabled={busy} onClick={() => ask(s)}>
+            <button key={s} aria-pressed={q === s} disabled={blocked} onClick={() => ask(s)}>
               {s}
             </button>
           ))}
@@ -295,8 +317,8 @@ export function Story({ match }: { match: Snapshot }) {
           {error && (
             <p>
               {error}{' '}
-              <button className="story-link" onClick={() => ask(q)}>
-                Retry
+              <button className="story-link" disabled={blocked || !q.trim()} onClick={() => ask(q)}>
+                {seconds ? <span aria-live="off">Retry in {seconds}s</span> : 'Retry'}
               </button>
             </p>
           )}
