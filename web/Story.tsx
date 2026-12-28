@@ -206,6 +206,14 @@ export function Story({ match }: { match: Snapshot }) {
   }, [retryAt]);
   const blocked = busy || retryAt > 0;
   const request = useRef<AbortController | null>(null);
+  useEffect(() => {
+    // An HTTP reply can arrive after the score socket announces the next round.
+    request.current?.abort();
+    request.current = null;
+    wait(false);
+    show(undefined);
+    fail('');
+  }, [match.round]);
   const composing = useRef(false);
   useEffect(() => () => request.current?.abort(), []);
   async function ask(question: string) {
@@ -225,6 +233,7 @@ export function Story({ match }: { match: Snapshot }) {
         body: JSON.stringify({ question }),
         signal: controller.signal,
       });
+      if (controller !== request.current) return;
       if (res.status === 429) {
         const delay = Number(res.headers.get('Retry-After'));
         const duration = Number.isSafeInteger(delay) && delay > 0 ? Math.min(delay, 3600) : 1;
@@ -234,13 +243,21 @@ export function Story({ match }: { match: Snapshot }) {
         return;
       }
       const answer = await res.json();
+      if (controller !== request.current) return;
+      if (
+        answer.evidence &&
+        (answer.evidence.book.round !== match.round || answer.evidence.book.matchId !== match.id)
+      ) {
+        fail('The round changed. Ask again.');
+        return;
+      }
       if (!res.ok) fail(answer.error || 'Please try again.');
       else show(answer);
     } catch {
-      fail('Connection interrupted. Try again.');
+      if (controller === request.current) fail('Connection interrupted. Try again.');
     } finally {
       clearTimeout(timer);
-      wait(false);
+      if (controller === request.current) wait(false);
     }
   }
   function close() {
@@ -328,7 +345,11 @@ export function Story({ match }: { match: Snapshot }) {
               {result.evidence && (
                 <>
                   <Scope book={result.evidence.book} />
-                  <small>{result.source}</small>
+                  <small>
+                    {result.source && result.source !== 'Scorebook'
+                      ? result.source + ' interpretation · Scorebook statistics'
+                      : 'Scorebook'}
+                  </small>
                   <button className="story-link" onClick={() => view({ ...result.evidence! })}>
                     Show the balls <ArrowRight size={15} />
                   </button>

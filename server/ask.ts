@@ -24,7 +24,9 @@ export function battingOrder(m: Match) {
 function wicketPlan(q: string, current: number, order: Team[]): Plan | string | undefined {
   const text = q.replace(/^(?:how many |show me |tell me |what is |what was )/, '');
   const active = /^wickets? (?:did|have|has) (india|australia) (take|taken|lose|lost)$/.exec(text);
-  const passive = /^wickets? (taken|lost) (?:by|for) (india|australia)$/.exec(text);
+  const passive = /^wickets? (?:were |have been )?(taken|lost) (?:by|for) (india|australia)$/.exec(
+    text,
+  );
   const team = /^(india|australia)(?:'s)? wickets?(?: (taken|lost))?$/.exec(text);
   const hindi = /^(india|australia) ne kitne wickets? (liye|khoye)$/.exec(text);
   const name = active?.[1] ?? passive?.[2] ?? team?.[1] ?? hindi?.[1];
@@ -87,26 +89,17 @@ export function interpret(question: string, current: number, order: Team[]): Pla
   const cost = q.match(/^which over cost (australia|india) the most(?: runs)?$/);
   if (cost)
     return { tool: 'highestOver', innings: battingIn(cost[1] === 'india' ? 'australia' : 'india') };
-  const player = q.match(
-    /^(?:(?:how many (?:runs|balls) did )?([a-z]+(?: [a-z]+)?) (?:score|face|make)|([a-z]+(?: [a-z]+)?)(?:'s)? (?:runs(?: and balls faced)?|balls faced)|(?:runs|balls faced) (?:by|for) ([a-z]+(?: [a-z]+)?))$/,
-  );
-  if (player && !/^(?:current|live|team) score$/.test(q) && !q.startsWith('most ')) {
-    const name = player[1] ?? player[2] ?? player[3]!;
-    const people = [...teams.IND.players, ...teams.AUS.players].filter(
-      (n) => n.toLowerCase() === name || n.toLowerCase().split(' ').includes(name),
+  // Only this follow-up is implicit in the batter answer. Never strip arbitrary suffixes.
+  const compound =
+    /^(how many runs did [a-z]+(?: [a-z]+)? score(?: in (?:the )?(?:first|second|this) innings)?),? and how many legal (?:deliveries|balls) did he face$/.exec(
+      q,
     );
-    if (people.length > 1) return 'Please give the full player name.';
-    if (people.length)
-      return {
-        tool: 'player',
-        innings: battingIn(teams.IND.players.some((n) => n === people[0]) ? 'india' : 'australia'),
-        player: people[0],
-      };
-  }
+  if (compound) q = compound[1]!;
   let innings = current;
   const period = q.match(
     / (?:in |for |during )(?:the )?(first innings|second innings|this innings|india|australia)$/,
   );
+  const conflict = 'Please check the team and innings in your question.';
   if (period) {
     if (period[1] !== 'this innings')
       innings =
@@ -116,6 +109,30 @@ export function interpret(question: string, current: number, order: Team[]): Pla
             ? 2
             : battingIn(period[1]!);
     q = q.slice(0, -period[0].length);
+    const scoped = wicketPlan(q, current, order);
+    if (scoped && typeof scoped !== 'string' && /\b(india|australia)\b/.test(q))
+      return scoped.innings === innings && period[1]!.endsWith('innings') ? scoped : conflict;
+  }
+  const player = q.match(
+    /^(?:(?:how many (?:runs|balls) did )?([a-z]+(?: [a-z]+)?) (?:score|face|make)|([a-z]+(?: [a-z]+)?)(?:'s)? (?:runs(?: and balls faced)?|balls faced)|(?:runs|balls faced) (?:by|for) ([a-z]+(?: [a-z]+)?))$/,
+  );
+  if (player && !/^(?:current|live|team) score$/.test(q) && !q.startsWith('most ')) {
+    const name = player[1] ?? player[2] ?? player[3]!;
+    const people = [...teams.IND.players, ...teams.AUS.players].filter(
+      (n) => n.toLowerCase() === name || n.toLowerCase().split(' ').includes(name),
+    );
+    if (people.length > 1) return 'Please give the full player name.';
+    if (people.length) {
+      const side = battingIn(
+        teams.IND.players.some((n) => n === people[0]) ? 'india' : 'australia',
+      );
+      if (period && innings !== side) return conflict;
+      return {
+        tool: 'player',
+        innings: side,
+        player: people[0],
+      };
+    }
   }
   q = q
     .replace(/^(?:what is |what was |what's |show me |tell me |how many )/, '')
@@ -125,7 +142,11 @@ export function interpret(question: string, current: number, order: Team[]): Pla
     innings = battingIn(team[1]!);
     q = team[2]!;
   }
-  for (const [tool, re] of rules) if (re.test(q)) return { tool, innings };
+  for (const [tool, re] of rules)
+    if (re.test(q)) {
+      if (tool === 'target' && period && innings !== 2) return conflict;
+      return { tool, innings };
+    }
   return 'I can only verify recorded cricket statistics. Try a full batter name, the current score or a completed over.';
 }
 export function askTask(question: string, current: number, expected: Plan, order: Team[]) {

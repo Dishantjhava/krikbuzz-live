@@ -17,6 +17,7 @@ import { installGateway } from '../server/gateway.ts';
 import { createRedisClient } from '../server/redis.ts';
 import { transaction } from '../server/database.ts';
 import { testModerate } from './chat-fixture.ts';
+import { Generation } from '../server/generation.ts';
 
 type Demo = {
   completeLines: () => Promise<void>;
@@ -30,14 +31,28 @@ type Demo = {
   restart: () => Promise<void>;
   subscriptions: () => Promise<number>;
 };
-const withMatch = test.extend<{ demo: Demo; url: string }>({
+const withMatch = test.extend<{ demo: Demo; url: string; assistant: boolean }>({
+  assistant: [false, { option: true }],
   url: async ({ demo }, use) => use(demo.url),
-  demo: async ({}, use) => {
+  demo: async ({ assistant }, use) => {
     const db = await testDatabase();
     const prefix = 'browser:' + db.schema;
     const secret = randomBytes(48).toString('hex');
     const redis = createRedisClient(() => {});
-    let app = await createApi(db.pool, secret, { moderate: testModerate });
+    const ai = assistant
+      ? new Generation(
+          db.pool,
+          {
+            source: 'Fixture',
+            run: async () => ({
+              status: 200,
+              text: JSON.stringify({ tool: 'leader', innings: 1 }),
+            }),
+          },
+          { ask: 1, summary: 0, commentary: 0 },
+        )
+      : undefined;
+    let app = await createApi(db.pool, secret, { moderate: testModerate }, ai);
     let second: ChildProcess | undefined;
     const temp = createServer();
     temp.listen(0, '127.0.0.1');
@@ -84,7 +99,7 @@ const withMatch = test.extend<{ demo: Demo; url: string }>({
       };
       async function restart() {
         await app.close();
-        app = await createApi(db.pool, secret, { moderate: testModerate });
+        app = await createApi(db.pool, secret, { moderate: testModerate }, ai);
         await start();
       }
       async function backfill(count: number) {
@@ -398,6 +413,29 @@ withMatch(
     await expect(page.locator('.proof')).toContainText('legal balls');
   },
 );
+
+withMatch.describe('Optional interpretation', () => {
+  withMatch.use({ assistant: true });
+  withMatch(
+    'distinguishes a fixture interpretation from a new Scorebook answer after exhaustion',
+    async ({ page, demo }) => {
+      await page.goto(demo.url);
+      const ask = page.getByRole('button', { name: 'Top scorer?' });
+      const result = page.locator('.ask-card [role=status]');
+      await ask.click();
+      await expect(result).toContainText('Fixture interpretation · Scorebook statistics');
+      await expect(result).toContainText('As of #55');
+      await demo.play(4);
+      await expect(page.locator('.total')).toContainText('61/1');
+      await ask.click();
+      await expect(result).toContainText('As of #56');
+      await expect(result).not.toContainText('Fixture');
+      await expect(result).toContainText('Scorebook');
+      await page.getByRole('button', { name: 'Show the balls' }).press('Enter');
+      await expect(page.locator('.proof')).toContainText('As of #56');
+    },
+  );
+});
 
 withMatch(
   'question retry stays keyboard accessible and does not replace live scoring',
