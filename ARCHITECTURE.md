@@ -377,6 +377,10 @@ Migration 008 mirrors the shared finish predicate on each changed score. The tra
 
 The writer offers scoped, immutable fact IDs and allows a validated three-ID order plus a caption style. Names, clauses, numbers and evidence links come from the scorebook. A failure leaves deterministic highlights. The opt-in stream shares four compact cards per gateway and one connection across the active tab. Only an explicit highlight request fetches its frozen book. This is constrained editorial selection, with no open-ended generated prose.
 
+The Gemma request uses `innings_recap_v1` with required fields `ids` and `style` and no extra properties. Its array has `minItems` and `maxItems` of three and an enum of IDs from that frozen innings. It omits `uniqueItems` as a compatibility precaution. The [Gemma input schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-input.json) describes a named schema object without specifying every supported inner keyword. The [Workers AI errors table](https://developers.cloudflare.com/workers-ai/platform/errors/) does not establish which field caused the reported HTTP 400 with code 8007.
+
+The [recap validator](server/recaps.ts) independently requires exactly three distinct strings, each matching a frozen fact, and one of `full` or `short`. It rejects duplicate JSON keys and unexpected properties. Server code builds every statistic and evidence link. A failed attempt yields Scorebook highlights with no validation credit or automatic second request.
+
 ## Generation safety and capacity
 
 Both models use the native [Workers AI run endpoint](https://developers.cloudflare.com/api/resources/ai/methods/run/) with fixed model IDs and non-streaming messages. Granite uses max_tokens and Gemma uses max_completion_tokens. Generation remains opt-in and server-only.
@@ -397,7 +401,7 @@ At 100,000 readers even a hypothetical 12 KiB insight snapshot every 2.5 seconds
 
 ### Gemma completions
 
-The [Gemma input schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-input.json) defaults thinking on. Ask and recap explicitly disable it and retain `max_completion_tokens` of 120 and 220. Both use non-streaming messages. The provider deadline covers fetch and body consumption after database admission. Smoke elapsed time includes per-task setup. A captured HTTP error survives a stalled body. The [output schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-output.json) allows nullable content. Only a complete assistant answer can enter domain validation. Smoke can report bounded finish categories, final text presence, refusal and tool flags and a numeric total. Missing optional metadata is allowed. No reasoning or provider body is logged. Live latency and acceptance remain unverified for this change.
+The [Gemma input schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-input.json) defaults thinking on. Ask and recap explicitly disable it and retain `max_completion_tokens` of 120 and 220. Both use non-streaming messages. The provider deadline covers fetch and body consumption after database admission. Smoke elapsed time includes per-task setup. A captured HTTP error survives a stalled body. The [output schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-output.json) allows nullable content. Only a complete assistant answer can enter domain validation. Smoke can report bounded finish categories, final text presence, refusal and tool flags and a numeric total. Missing optional metadata is allowed. No reasoning or provider body is logged.
 
 ### Team wicket questions
 
@@ -405,7 +409,7 @@ Resolve `wicketsTaken` against the opponent's batting innings and `wicketsLost` 
 
 ### Ask validation diagnostics
 
-The Ask smoke runs the production parser on a synthetic match. Before admission it independently expects the leader operation, innings 1 and no player. A disagreement yields `smoke_expectation_mismatch` locally. Both Gemma tasks request named JSON schemas using the [Gemma messages schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-input.json). Their encoded schemas count towards the 4,096 input estimate. The earlier rejected text was discarded. Live acceptance of the current settings remains unverified.
+The Ask smoke runs the production parser on a synthetic match. Before admission it independently expects the leader operation, innings 1 and no player. A disagreement yields `smoke_expectation_mismatch` locally. Both Gemma tasks request named JSON schemas using the [Gemma messages schema](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-input.json). Their encoded schemas count towards the 4,096 input estimate. The earlier rejected text was discarded. Dishant's revised Ask smoke passed in 1,074 ms with HTTP 200 at the normal 6,000 ms deadline. The revised summary request remains unverified against the live model.
 
 The adapter reports invalid provider envelope JSON as `invalid_json`. After successful extraction the shared plan checker distinguishes `invalid_plan_json`, `invalid_structure`, `unknown_operation`, `wrong_operation`, `wrong_innings` and `wrong_player`. Only a recognized operation, a one-based innings and an optional exact player are permitted. An unknown operation requires otherwise valid fields. Agreement with the server's interpretation is mandatory. The CLI prints only allowlisted diagnostics. Only a structurally valid disagreement adds expected and observed operation names and innings numbers to the local smoke output. Only the pinned scorebook supplies statistics and evidence.
 

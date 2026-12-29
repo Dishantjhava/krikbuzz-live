@@ -231,3 +231,13 @@ Codex reviewed the public Gemma schema, added local comparison fields for well-f
 Codex reviewed five untracked fixture reports referenced in PERFORMANCE.md. They include a failed partial run and four passes. They predate the classifier change and cannot establish live interpretation quality.
 
 The final offline run passed 71 focused tests, 208 tests in the full Vitest suite and 27 Chromium tests. TypeScript, production build and formatting of changed TypeScript files passed. The local UTC ledger still showed one Ask attempt used and three left. Commentary, summary and moderation had eight, two and one hundred left respectively. Automatic generation remained disabled. Codex made no live inference calls, configuration changes to Render, limit increases, counter resets, pushes or deployments.
+
+## Phase 1C · Gemma recap compatibility · 29 December 2026
+
+Dishant reported a genuine Ask acceptance at the 6,000 ms deadline with HTTP 200, elapsed time 1,074 ms and exit 0. His separate Gemma summary check reserved an attempt and returned HTTP 400, code 8007, `provider` and `http_error` in 474 ms. Headers took 435.77 ms. Validation did not run. There was no timeout or rate limit and the command exited 1.
+
+Codex reviewed Cloudflare's Gemma input schema, JSON mode and error documentation. An offline comparison through the smoke fixtures and real serializer showed the Ask body stayed identical at 2,255 bytes. The summary body went from 994 to 975 bytes with only `uniqueItems` removed. The original provider error does not identify a specific keyword. The new optional summary hint uses fixed categories only. The server still rejects repeated IDs and IDs outside the frozen innings.
+
+Codex used synthetic responses and isolated database schemas to test request construction, validation, attribution and one-attempt failure recovery. No genuine provider calls were made. The revised summary request still needs owner verification.
+
+All 84 focused tests, 215 full-suite Vitest tests and 27 Chromium tests passed. TypeScript, the production build and formatting of the changed TypeScript files passed. Read-only status checks before and after showed one remaining summary attempt, two Ask, eight commentary and 100 moderation. Automatic generation stayed disabled.

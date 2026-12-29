@@ -83,13 +83,29 @@ Require `validated`, `accepted`, HTTP 200 and exit 0. The six-second deadline co
 | Envelope, output or validation failure | Inspect only the sanitized reason, shape, finish flags and token count. A missing final answer, invalid plan and contradictory operation require separate diagnosis. Keep the validators intact. |
 | Semantic mismatch | Compare `expectedOperation` and `observedOperation`, then `expectedInnings` and `observedInnings`. The smoke expects `leader` in innings 1. The CLI omits player values even for `wrong_player`. A Scorebook fallback in the application cannot pass the smoke. |
 
-Only after a successful Ask review and a new allowance check, consider summary. Review it separately before considering commentary. Both use normal runtime timeouts. Stop on the first failure.
+### Summary-only verification
+
+Dishant already reported a successful Ask check at six seconds. There is no need to repeat it to verify the recap. After human approval, check the Cloudflare dashboard for allowance and billing, then check the local ledger.
+
+```powershell
+$env:AI_GENERATION_ENABLED='false'
+npm.cmd run ai:status
+```
+
+Stop unless status succeeds, generation is disabled and summary shows `timeoutMs: 8000`, a positive remaining count, no issue and no cooldown. A single admitted request can use the final summary attempt even on HTTP 400. Run once without a timeout override.
 
 ```powershell
 npm.cmd run smoke:ai -- --confirmed-free --task=summary
-$LASTEXITCODE
+$summaryExit = $LASTEXITCODE
 npm.cmd run ai:status
+$summaryExit
 ```
+
+Expect HTTP 200, `validated`, `accepted` and exit 0. A Scorebook fallback cannot pass this command. Stop for review on failure. For a summary HTTP 400, the optional `summaryHint` reports only whether the first error message mentions uniqueness, item bounds or the schema format. A hint cannot establish the cause. Never copy the message itself.
+
+### Separate commentary check
+
+Use only with separate approval and a fresh allowance check.
 
 ```powershell
 npm.cmd run smoke:ai -- --confirmed-free --task=commentary

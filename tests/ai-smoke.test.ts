@@ -886,8 +886,54 @@ it('distinguishes invalid Ask plans after a completed Gemma response without lea
   }
 });
 
+it('serializes the summary smoke with three bounded choices and all frozen fact IDs', async () => {
+  const ids = ['bat', 'over', 'wickets', 'legal', 'score'].map((code) => '1-1-11-' + code);
+  let settings,
+    validMessage = false;
+  const result = await check(
+    async (_, init) => {
+      const { messages, ...rest } = JSON.parse(String(init!.body));
+      settings = rest;
+      validMessage =
+        messages.length === 1 &&
+        messages[0].role === 'user' &&
+        messages[0].content.startsWith('scorebook-v1\n');
+      return choices(JSON.stringify({ ids: ids.slice(-3), style: 'short' }));
+    },
+    {},
+    [guard, '--task=summary'],
+  );
+  expect(validMessage).toBe(true);
+  expect(settings).toEqual({
+    stream: false,
+    max_completion_tokens: 220,
+    chat_template_kwargs: { enable_thinking: false },
+    response_format: {
+      type: 'json_schema',
+      json_schema: {
+        name: 'innings_recap_v1',
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['ids', 'style'],
+          properties: {
+            ids: { type: 'array', items: { type: 'string', enum: ids }, minItems: 3, maxItems: 3 },
+            style: { type: 'string', enum: ['full', 'short'] },
+          },
+        },
+      },
+    },
+  });
+  expect(result).toMatchObject({
+    ok: true,
+    attempts: ['summary'],
+    reservations: ['summary'],
+    rows: [{ verdict: 'validated', reason: 'accepted', timeoutMs: 8000, httpStatus: 200 }],
+  });
+});
+
 it('restricts the summary schema to the frozen facts and never repairs invalid selections', async () => {
-  for (const mode of ['valid', 'duplicate', 'unknown', 'extra', 'style']) {
+  for (const mode of ['valid', 'duplicate', 'unknown', 'two', 'four', 'extra', 'style']) {
     let matched = false;
     const r = await check(
       async (_, init) => {
@@ -898,6 +944,8 @@ it('restricts the summary schema to the frozen facts and never repairs invalid s
         const schema = request.response_format.json_schema.schema;
         matched = JSON.stringify(schema.properties.ids.items.enum) === JSON.stringify(ids);
         const chosen = ids.slice(0, 3);
+        if (mode === 'two') chosen.pop();
+        if (mode === 'four') chosen.push(ids[3]!);
         if (mode === 'duplicate') chosen[1] = chosen[0]!;
         if (mode === 'unknown') chosen[1] = canary;
         return choices(
@@ -916,6 +964,11 @@ it('restricts the summary schema to the frozen facts and never repairs invalid s
       ok: mode === 'valid',
       attempts: ['summary'],
       reservations: ['summary'],
+      rows: [
+        mode === 'valid'
+          ? { verdict: 'validated', reason: 'accepted' }
+          : { verdict: 'rejected', reason: 'content_rejected' },
+      ],
     });
   }
 });

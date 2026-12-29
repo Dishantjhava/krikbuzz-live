@@ -4,7 +4,7 @@ import { testDatabase } from './db.ts';
 import { play, dots } from './overs.ts';
 import { createApi } from '../server/api.ts';
 import { claim, processOne } from '../server/commentary.ts';
-import { Generation } from '../server/generation.ts';
+import { Generation, workersAI } from '../server/generation.ts';
 import { frozen, summaryTask, recapReader } from '../server/recaps.ts';
 const wickets = Array<'W'>(10).fill('W');
 it('keeps three verified highlights after cancellation and discards a late recap', async () => {
@@ -36,6 +36,12 @@ it('keeps three verified highlights after cancellation and discards a late recap
     await play(pool, 6, 0);
     expect(aborted).toBe(1);
     expect(ai.counts.summary).toBe(1);
+    expect(ai.metrics.summary).toMatchObject({
+      reserved: 1,
+      validated: 0,
+      unavailable: { deadline: 1 },
+      fallback: { deadline: 1 },
+    });
     expect((await recapReader(pool)()).find((c) => c.through === 11)).toMatchObject({
       source: 'Scorebook',
       story: original.story,
@@ -46,6 +52,68 @@ it('keeps three verified highlights after cancellation and discards a late recap
     await db.close();
   }
 });
+it.each(['valid', 'duplicate', 'foreign', 'bad_request', 'outage'] as const)(
+  'settles one frozen summary once through the Workers AI adapter (%s)',
+  async (mode) => {
+    const db = await testDatabase();
+    try {
+      await play(db.pool, 4, ...wickets);
+      const book = (await frozen(db.pool, 'demo', 11))!;
+      const spec = summaryTask(book);
+      const ids = ['score', 'wickets', 'legal'].map((code) => '1-1-11-' + code);
+      if (mode === 'duplicate') ids[2] = ids[0]!;
+      if (mode === 'foreign') ids[2] = '1-2-12-legal';
+      let attempts = 0;
+      const provider = workersAI(
+        { CLOUDFLARE_ACCOUNT_ID: '0'.repeat(32), CLOUDFLARE_API_TOKEN: 'synthetic' },
+        async () => {
+          attempts++;
+          if (mode === 'outage') return new Response(null, { status: 503 });
+          if (mode === 'bad_request')
+            return Response.json({ success: false, errors: [{ code: 8007 }] }, { status: 400 });
+          const content = JSON.stringify({ ids, style: 'short' });
+          return Response.json({
+            success: true,
+            result: { choices: [{ message: { role: 'assistant', content } }] },
+          });
+        },
+      );
+      const ai = new Generation(db.pool, provider);
+      await db.pool.query("UPDATE ai_work SET state='pending' WHERE task='summary'");
+      expect(await processOne(ai)).toBe(true);
+      expect(await processOne(ai)).toBe(false);
+      expect(attempts).toBe(1);
+      const card = (await recapReader(db.pool)())[0]!;
+      const metrics = ai.metrics.summary;
+      expect(metrics.reserved).toBe(1);
+      if (mode === 'valid') {
+        expect(metrics).toMatchObject({
+          validated: 1,
+          fallback: {},
+          rejected: {},
+          unavailable: {},
+        });
+        expect(card.source).toBe('Workers AI');
+        expect(card.story.moments.map((m) => [m.id, m.value])).toEqual([
+          [ids[0], 4],
+          [ids[1], 10],
+          [ids[2], 11],
+        ]);
+      } else {
+        const invalid = mode === 'duplicate' || mode === 'foreign';
+        const reason = invalid ? 'content_rejected' : 'http_error';
+        expect(metrics.validated).toBe(0);
+        expect(invalid ? metrics.rejected : metrics.unavailable).toEqual({ [reason]: 1 });
+        expect(metrics.fallback).toEqual({ [reason]: 1 });
+        expect(card.source).toBe('Scorebook');
+        expect(card.story).toEqual(spec.fallback);
+      }
+    } finally {
+      await db.close();
+    }
+  },
+);
+
 it('freezes at 120 legal balls and ten wickets before rollover, preserves ties and ignores duplicate writes', async () => {
   const db = await testDatabase(),
     { pool } = db;

@@ -8,6 +8,8 @@
 
 **Why can the fan still get an answer?** The server identifies a supported calculation before contacting Gemma. If Gemma disagrees, the server discards its interpretation, checks the pinned deliveries and labels the result Scorebook. An ambiguous question still needs clarification. The smoke command fails on the same disagreement because it tests model agreement. Show `ai:status` first and use the [manual check](docs/review.md#optional-live-provider-check) only with approval. Never retry automatically.
 
+**How can Ask pass while a recap fails on the same model?** The revised Ask check passed in 1,074 ms. It asks Gemma for one operation. The recap asks for a list of three fact IDs and a style. The recap request returned HTTP 400 before the validator received a selection. We removed one array constraint from the provider request. The server still verifies that every selection contains exactly three distinct facts from the frozen innings.
+
 **What if the worker disappears?** Once the reservation commits, the pending job records its prompt version. A replacement keeps the verified Scorebook instead of spending twice. Meanwhile the separate WebSocket path continues delivering scores.
 
 **Local review.** The submitted deployment has generation off. Use the isolated browser fixtures to demonstrate optional upgrades without contacting a model. A `Fixture` label identifies synthetic output.
