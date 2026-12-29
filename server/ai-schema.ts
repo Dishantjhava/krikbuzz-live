@@ -42,9 +42,9 @@ export function responseFormat(task: 'ask' | 'summary' | 'commentary', factIds?:
               ids: {
                 type: 'array',
                 items: { type: 'string', enum: factIds },
+                // Keep uniqueness in summaryTask. Provider keyword support can vary.
                 minItems: 3,
                 maxItems: 3,
-                uniqueItems: true,
               },
               style: { type: 'string', enum: styles },
             },

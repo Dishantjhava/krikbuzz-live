@@ -119,6 +119,7 @@ export async function runSmoke(
           reason,
           httpStatus: trace.httpStatus,
           cloudflareCode: trace.cloudflareCode,
+          summaryHint: trace.summaryHint,
           shape: trace.shape,
           ...trace.completion,
           ...mismatch,

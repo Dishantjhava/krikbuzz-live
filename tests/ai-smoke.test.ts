@@ -87,6 +87,7 @@ async function check(fake: typeof fetch, options: Options = {}, args = [guard]) 
           'reason',
           'httpStatus',
           'cloudflareCode',
+          'summaryHint',
           'shape',
           'hasFinalText',
           'finishReason',
@@ -423,6 +424,52 @@ it.each([400, 401, 403, 429, 500, 503])(
     });
   },
 );
+it('reports only allowlisted summary error hints and never infers a cause from 8007', async () => {
+  for (const [keyword, hint] of [
+    ['uniqueItems', 'mentions_unique_items'],
+    ['maxItems', 'mentions_item_bounds'],
+    ['minItems', 'mentions_item_bounds'],
+    ['response_format', 'mentions_schema'],
+    ['unrecognized', undefined],
+  ] as const) {
+    const r = await check(
+      async () =>
+        Response.json(
+          {
+            success: false,
+            errors: [
+              { code: 8007, message: canary + ' ' + keyword, details: { message: 'uniqueItems' } },
+            ],
+          },
+          { status: 400 },
+        ),
+      {},
+      [guard, '--task=summary'],
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      reservations: ['summary'],
+      attempts: ['summary'],
+      cooldown: false,
+      rows: [
+        {
+          verdict: 'unavailable',
+          httpStatus: 400,
+          cloudflareCode: 8007,
+          stage: 'provider',
+          reason: 'http_error',
+          validationMs: null,
+          reserved: true,
+          timeoutMs: 8000,
+          deadlineExpired: false,
+          rateLimited: false,
+        },
+      ],
+    });
+    expect(r.rows[0].summaryHint).toBe(hint);
+  }
+});
+
 it('preserves status 200 on unsuccessful envelopes and ignores non-numeric codes', async () => {
   const r = await check(async () =>
     Response.json({ success: false, result: null, errors: [{ code: 123, message: canary }] }),

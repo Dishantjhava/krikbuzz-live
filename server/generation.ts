@@ -84,6 +84,7 @@ export type Diagnostic = {
   reason?: keyof typeof stages;
   httpStatus: number | null;
   cloudflareCode?: number;
+  summaryHint?: 'mentions_unique_items' | 'mentions_item_bounds' | 'mentions_schema';
   shape?: TextShape;
   completion?: Completion;
   totalTokens?: number;
@@ -236,7 +237,18 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
         if (trace) {
           trace.reason = 'http_error';
           // An unreadable error body must not erase the known HTTP error.
-          await readBody(res, signal, trace).catch(() => undefined);
+          const body = await readBody(res, signal, trace).catch(() => undefined);
+          if (task === 'summary' && res.status === 400 && Array.isArray(body?.errors)) {
+            // A keyword mention is a diagnostic clue, never proof of the cause.
+            const message = body.errors[0]?.message;
+            if (typeof message === 'string') {
+              if (/\buniqueItems\b/i.test(message)) trace.summaryHint = 'mentions_unique_items';
+              else if (/\b(?:minItems|maxItems)\b/i.test(message))
+                trace.summaryHint = 'mentions_item_bounds';
+              else if (/\b(?:json_schema|response_format|JSON schema)\b/i.test(message))
+                trace.summaryHint = 'mentions_schema';
+            }
+          }
         } else await res.body?.cancel();
         return { status: res.status };
       }

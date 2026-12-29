@@ -93,7 +93,6 @@ it('accepts one assistant choice on both models without a CLI trace, preserving 
                               type: 'array',
                               minItems: 3,
                               maxItems: 3,
-                              uniqueItems: true,
                               items: { type: 'string', enum: ids },
                             },
                             style: { type: 'string', enum: ['full', 'short'] },
