@@ -2,6 +2,12 @@
 
 ## A short demonstration of the follow-up branch
 
+**Why did a 4,000 ms timer yield 4,180 and 4,127 ms?** The owner timed the whole Ask operation. The provider clock started after setup and the reservation. Both attempts ended without a recorded HTTP status. Those observations cannot distinguish a slow connection, provider queue, inference or a delayed response.
+
+**How can we investigate safely?** Show `ai:status` first. One explicitly approved diagnostic can wait up to 15 seconds. Compare header time, body time and the verdict against the ordinary six-second Ask limit. A slow valid response helps isolate timing. A fast wrong answer still fails validation. Never repeat a timed-out call automatically.
+
+**What if the worker disappears?** Once the reservation commits, the pending job records its prompt version. A replacement keeps the verified Scorebook instead of spending twice. Meanwhile the separate WebSocket path continues delivering scores.
+
 **Local review.** The submitted deployment has generation off. Use the isolated browser fixtures to demonstrate optional upgrades without contacting a model. A `Fixture` label identifies synthetic output.
 
 - Watch one numbered delivery. Scorebook appears immediately. A later line may change the words on that row. PostgreSQL keeps the score and the worker can only bind the recorded batter and bowler. Highlight mode leaves ordinary deliveries alone.
@@ -367,7 +373,7 @@ Start as a guest. Disconnect the browser while the simulator continues, reconnec
 For a 20-minute walkthrough, budget three minutes for the fan journey, four for the score transaction and replay, three for predictions and standings, three for chat safety, four for model boundaries and evidence, and three for measurements, AI assistance and limitations. Judge against the competition rubric separately from internal milestone numbers.
 
 1. **Why can a model outage leave the feed live?** The ball, outbox and work item commit together. Only the worker waits on generation. The scorebook is immediate.
-2. **What stops an old response from winning?** The writer updates only an unexpired claim. A process crash may repeat a call, but one row owns the accepted line.
+2. **What stops an old response from winning?** The writer updates only an unexpired claim. A prompt version on a pending job records that the attempt was reserved. A new worker falls back instead of repeating an uncertain request.
 3. **How do you prevent a believable wrong answer?** Require agreement on the full question and typed plan. The server computes all runs, wickets and names from a verified book. A refusal is preferable to guessing.
 4. **Why can a wide end the chase?** It adds a team run without advancing the legal count. A final score trigger freezes the target crossing immediately.
 5. **What does a local load test miss?** It exercises real storage, sockets and independent gateways. The external model, mobile radio, public TLS proxy and regional latency still need separate verification.

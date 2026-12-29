@@ -58,12 +58,18 @@ Generation is disabled to stay within a free budget. Commentary, Ask and highlig
 
 Try “How many runs did Suryakumar Yadav score in the first innings, and how many legal deliveries did he face?” and open **Show the balls**. Statistics always come from stored deliveries. The UI distinguishes interpretation from the Scorebook calculation. A selected recap stays pinned while newer innings arrive. [Review the counters and limits](ARCHITECTURE.md#operator-evidence) before considering a live provider check. Synthetic fixture results cannot verify Cloudflare access or cost.
 
+### Local provider deadlines
+
+Automatic generation remains off. The local defaults are 4,000 ms for commentary, 6,000 ms for Ask and 8,000 ms for a recap. Each timeout accepts whole milliseconds from 1,000 to 8,000. A malformed value blocks that task before spending. Run `npm.cmd run ai:status` to check the effective runtime values and the current database day without calling a model.
+
+Two owner-run Ask checks reached the former four-second limit before any HTTP status was captured. The cause remains unknown. A [single-task diagnostic](docs/review.md#optional-live-provider-check) can wait up to 15 seconds without changing the application. It can spend a real reservation even with automatic generation disabled.
+
 ## Verification
 
 | Test | Result |
 | --- | --- |
-| Local AI follow-up | 191 Vitest tests and 26 Chromium tests passed |
-| Two local gateways with synthetic AI | 10,000 of 10,000 score receipts, p95 117.48 ms |
+| Phase 1 local checks | 204 Vitest tests and 27 Chromium tests passed |
+| Two local gateways with synthetic AI at `9e85265` | 10,000 of 10,000 score receipts, p95 128.95 ms |
 | Local mixed burst on this branch | 60 viewers, 360/360 score receipts, 20/20 Scorebook answers |
 | Local, 50 clients and 200 balls | 10,000 of 10,000 receipts, max 193.88 ms |
 | Deployed, 50 clients and 10 balls (external test) | 500 of 500 receipts, P95 149 ms |

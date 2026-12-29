@@ -51,24 +51,46 @@ npm.cmd run test:ai:faults
 
 ## Optional live provider check
 
-1. Stop the local server. Add the server-only Cloudflare settings from [the template](../.env.example) to the existing ignored `.env`. Keep its database and secret values intact. Use an account token scoped to Workers AI. Keep generation disabled while checking.
+1. Stop the local server. Use the existing server-only configuration and the migrated local PostgreSQL database. Keep automatic generation off. The following commands are a manual plan only.
 2. Run `npm.cmd run ai:status`. For each task check `issue` is null, `cooldown` is false and `remaining` is positive. The output excludes the secret and does not verify token permissions. Fix the named setting or wait for a UTC reset as appropriate.
 3. Verify free allowance and billing settings in the Cloudflare dashboard. A PostgreSQL reservation is an attempt, never a guarantee of free usage. Local and Render databases track separate counters and can draw on one provider account.
-4. Only after confirming the allowance, run the following lines **one task at a time**. Each smoke can make one real request with automatic generation off. The flag acknowledges your dashboard check. It cannot guarantee free usage. Stop unless you see `verdict: validated` in the JSON and exit 0. Recheck the dashboard and status before continuing.
+4. After confirming allowance and remaining attempts, run **one** Ask diagnostic. The flag acknowledges your check. It cannot guarantee free usage. The optional final argument is valid only with one explicit task. It accepts canonical decimal milliseconds from 1,000 to 15,000 and does not affect the running application.
 
 ```powershell
 $env:AI_GENERATION_ENABLED='false'
-$env:AI_GENERATION_UNITS='2'
 npm.cmd run ai:status
+```
 
-npm.cmd run smoke:ai -- --confirmed-free --task=ask
-$LASTEXITCODE
+Stop if Ask has an issue, a cooldown or no remaining reservation. After reviewing the dashboard and the local status, execute once.
+
+```powershell
+npm.cmd run smoke:ai -- --confirmed-free --task=ask --timeout-ms=15000
+$askExit = $LASTEXITCODE
 npm.cmd run ai:status
+$askExit
+```
 
+Require `validated`, `accepted`, HTTP 200 and exit 0. A valid result after six seconds can still miss the ordinary Ask deadline. Use the provider timings to distinguish that from slow local setup. Check the dashboard and the ledger again. Never paste prompts, account information or raw responses into a report.
+
+| Observation | Action |
+| --- | --- |
+| No JSON and exit 1 | Check exact flag order, allowed bounds and CLI startup. |
+| Configuration, local or admission failure | Check `issue`, the task limit, credentials, pool or queue. A cooldown pauses generation across replicas. Wait for UTC rollover on exhaustion. If `reserved` is null, verify the database before proceeding. |
+| Deadline before headers | No response status was observed. The request may still have reached the provider. Check service availability, network and billing. |
+| Body or processing deadline | Review the observed HTTP status and elapsed body time. Discard partial output. |
+| DNS, TLS, connection or unknown transport | Inspect the indicated local network layer. Keep certificate validation enabled. |
+| 429, other HTTP errors | Respect cooldown on 429. Check authorization for 401/403, schema for 400 and service availability for 5xx. |
+| Envelope, output or validation failure | Inspect only the sanitized reason, shape, finish flags and token count. A missing final answer, invalid plan and contradictory operation require separate diagnosis. Keep the validators intact. |
+
+Only after a successful Ask review and a new allowance check, consider summary. Review it separately before considering commentary. Both use normal runtime timeouts. Stop on the first failure.
+
+```powershell
 npm.cmd run smoke:ai -- --confirmed-free --task=summary
 $LASTEXITCODE
 npm.cmd run ai:status
+```
 
+```powershell
 npm.cmd run smoke:ai -- --confirmed-free --task=commentary
 $LASTEXITCODE
 npm.cmd run ai:status
@@ -78,7 +100,9 @@ A `budget` result happens before inference. A `deadline` leaves provider process
 
 With two units the default UTC daily ceilings are 8 commentary, 4 Ask and 2 summary attempts, including smoke calls. The simulator can exhaust commentary within seconds. Set an individual `AI_*_DAILY_LIMIT` to zero to disable that task. Moderation has its own `AI_DAILY_REQUESTS` limit. Missing moderation settings prevent publication. Never reset the ledger to work around a limit.
 
-For a separately approved demonstration, use a fresh local shell. Start only if each lane has exactly one used attempt today, the default caps apply, cooldowns are clear and the dashboard allows another attempt in each lane. Avoid crossing midnight UTC. Use `AI_COMMENTARY_MODE=highlights` and lower all three daily limits to `2` in that shell. That leaves one more attempt per lane. Start the local server with generation enabled only for the demo. Existing pending work under 90 seconds old may consume the allowance. Stop within ten minutes, close the shell and restart with generation off. Results may stay on Scorebook. Never clear the counters.
+### Rollback after a future release
+
+Keep `AI_GENERATION_ENABLED=false` on all instances during review. If an approved deployment later has trouble, disable generation on every replica, restart, verify Scorebook and live scores and check reservations have stopped rising. To restore the previous wait policy set all three generation timeouts to 4,000 ms. If necessary redeploy the previous known-good application revision with generation off. Keep the same database and moderation settings. No schema reversal is required. Do not reset counters or mix old and new enabled workers.
 
 ## Before a separate staging release
 

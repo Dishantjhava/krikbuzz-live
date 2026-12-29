@@ -1,5 +1,19 @@
 # Krikbuzz Live performance
 
+## Phase 1 · provider deadlines and fallback
+
+**Owner observations at the previous four-second limit.** Two real Gemma Ask smokes ended after 4,180 and 4,127 ms. Both returned `unavailable`, `transport`, `deadline`, no captured HTTP status and exit 1. Total elapsed time included local setup and admission. These are censored waits. They give no successful completion time, network cause, evidence of malformed content or proof of billing. Earlier plan, extraction and grounding failures occurred at different stages.
+
+**Offline verification at `9e85265`.** Synthetic time checks accepted a valid five-second Ask and a 7.9-second recap. Seven seconds missed the normal six-second Ask deadline and passed under the one-off 15-second diagnostic override. A simulated header wait of 900 ms left 100 ms for the body under a one-second limit. These are controlled scenarios, not observed provider performance.
+
+The 60-viewer loopback burst took 15.018 seconds. All 360 scores applied, with zero gaps, duplicates, mismatches or ordering errors. All 60 chat sockets stayed connected. No insight stream dropped. All 20 Scorebook answers and 40 reads succeeded. The login test saw 12 successes and three intended rate limits. Ask p95 was 284.82 ms. Successful login p95 was 461.47 ms.
+
+The local fault report `ai-faults-20261228182949688.json` recorded 24 of 24 score applications, a cross-gateway reconnect to final replay callback of 12.61 ms and three suppressed final notification recoveries of 525.86, 266.75 and 71.32 ms. The slow reader closed. A recovered job used one fixture call and rejected stale ownership. The two-process harness reported no remaining schema, channel subscribers or watermark.
+
+The full repeat `ai-20261229084549769.json` on the same revision used two independent local processes, two Redis subscriptions and 50 score viewers. All 200 deliveries were acknowledged. All 10,000 receipts applied in order with zero missing, duplicate or mismatched frames. Recomputing from the recorded callback times and nearest clock calibration gave median 63.10 ms, p95 128.95 ms, p99 146.92 ms and maximum 237.68 ms. Clock margin was 6.13 ms. The largest generation gap was 2,680 ms. Duration was 517.77 seconds and sampled free memory never fell below 612 MiB.
+
+The existing every-delivery fixture configuration used 350 ms commentary, 450 ms Ask and 700 ms summary delays. All 200 shared lines matched on 50 insight streams, all 40 answers were correct, one recap completed and 1,920 of 1,920 approved chat callbacks arrived. Cleanup passed. This checks scoring alongside ordinary synthetic inference. Separate virtual-time tests cover extreme provider waits. No live inference, browser paint, production network or larger-scale latency is measured here.
+
 ## AI follow-up · local verification
 
 At `416934a` the 15.017-second burst applied 360 of 360 scores across 60 viewers with zero missing, duplicated, misordered or mismatched events. All 60 chat connections held and zero insight streams dropped. The server returned 20 of 20 Scorebook answers (p95 258.80 ms), 40 of 40 reads, 12 successful logins (p95 393.69 ms) and three expected login rate limits. The driver and caveats match the earlier comparison below.
@@ -339,7 +353,7 @@ All live receipts passed the one-second gate including the 5.19 ms clock margin.
 
 [Separate recovery report](benchmarks/ai/ai-faults-20261227013206998.json) · A fan switched from A to B after sequence 1 and received through 3 in 16.89 ms. With the sequence 4 hint suppressed, the last callback arrived 1,734.64 ms after the start of the forced tick, with no successor. This exceeds one second during the fault and reflects the two-second reconciliation interval. All eight expected receipts across two fans matched. The abandoned line was reclaimed, its old write rejected and its replacement readable on both gateways with one fixture call. Both reports verified isolated resource cleanup. Their source digests differ because the fault script was added separately during the mixed trial. Both record the pre-commit revision and the uncommitted harness.
 
-The offline generation suite also injects invalid envelopes, fabricated claims, a timeout at 30 ms, simultaneous quota competition and a provider 429. The short deadline is a test setting. Production uses four seconds. These are correctness trials and are excluded from the healthy latency distribution.
+The offline generation suite also injects invalid envelopes, fabricated claims, a timeout at 30 ms, simultaneous quota competition and a provider 429. The short deadline is a test setting. That revision used four seconds for all generation tasks. These are correctness trials and are excluded from the healthy latency distribution.
 
 ## Day 4 · Score reconciliation correction
 
