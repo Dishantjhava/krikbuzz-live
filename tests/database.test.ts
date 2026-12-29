@@ -26,7 +26,17 @@ it('backs off during database loss, resumes normal polling and drains', async ()
   }
 });
 import { testDatabase } from './db.ts';
-import { advance, snapshots, after } from '../server/matches.ts';
+import { advance, snapshots, after, snapshotBatch } from '../server/matches.ts';
+
+it('batches concurrent reads without retaining failures or results', async () => {
+  const query = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValue({ rows: [] });
+  const read = snapshotBatch({ query } as never);
+  await expect(read()).rejects.toThrow('offline');
+  await Promise.all(Array.from({ length: 100 }, read));
+  expect(query).toHaveBeenCalledTimes(2);
+  await read();
+  expect(query).toHaveBeenCalledTimes(3);
+});
 import { migrate } from '../server/database.ts';
 import { newMatch, deliver } from '../server/engine.ts';
 

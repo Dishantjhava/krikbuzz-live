@@ -20,6 +20,7 @@ const pool = new Pool({
   connectionString: url,
   max: limits.connections,
   connectionTimeoutMillis: 5000,
+  statement_timeout: 30000,
   options: enabled ? '-c krikbuzz.generate=on' : undefined,
 });
 const ai = enabled

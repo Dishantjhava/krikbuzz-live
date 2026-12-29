@@ -28,6 +28,18 @@ export async function advance(pool: Pool) {
   });
 }
 
+// Batch requests arriving before the next check phase. Detach before SQL
+// starts so later callers never join an older transaction snapshot.
+export function snapshotBatch(pool: Pool) {
+  let pending: Promise<Snapshot[]> | undefined;
+  return () => (pending ??= new Promise<Snapshot[]>((resolve) => {
+    setImmediate(() => {
+      pending = undefined;
+      resolve(snapshots(pool));
+    });
+  }));
+}
+
 export async function snapshots(pool: Pool): Promise<Snapshot[]> {
   // One statement sees the same committed state for both the score and recent history.
   const { rows } = await pool.query<{ snapshot: Match; recent: Ball[] }>(`

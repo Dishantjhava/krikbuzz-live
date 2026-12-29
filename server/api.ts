@@ -5,7 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import type { Pool } from 'pg';
 import { installAuth } from './auth.ts';
 import { matchClock } from './match-clock.ts';
-import { advance, after, snapshots } from './matches.ts';
+import { advance, after, snapshotBatch } from './matches.ts';
 import { installPredictions } from './predictions.ts';
 import { installLeaderboard } from './leaderboard.ts';
 import { installChat } from './chat.ts';
@@ -62,9 +62,10 @@ export async function createApi(
     if (serverMs === undefined) return reply.code(503).send({ error: 'Clock unavailable' });
     return { serverMs };
   });
+  const readMatches = snapshotBatch(pool);
   app.get('/api/matches', async (_, reply) => {
     reply.header('cache-control', 'no-store');
-    return { matches: await snapshots(pool) };
+    return { matches: await readMatches() };
   });
 
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>(

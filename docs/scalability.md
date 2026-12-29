@@ -24,3 +24,16 @@ check the head and unpublished rows. Let expired claims retry and rooms
 reconcile from SQL. Never reset publication state to repair a socket.
 Settlement and generation reservations use database coordination. Admission
 limits remain per process, so enforce aggregate limits at ingress.
+
+## Data access
+
+Run `node --import tsx scripts/plans.ts` against local Compose. On 20,000
+synthetic rows PostgreSQL used balls_pkey forward for 128 events (0.189 ms)
+and backward for the latest 48 (0.104 ms). No extra index or migration.
+100 same-turn snapshot calls took 305.26 ms individually and 9.08 ms
+batched in one local run including pool warmup. This measures burst completion,
+not HTTP latency. Sharing ends before SQL starts and excludes prediction writes.
+Budget replicas times PG_POOL_MAX (default 10), plus migration/operator headroom.
+Three replicas at PG_POOL_MAX=6 use up to 18 application connections.
+Production pool acquisition times out at 5 seconds and statements at 30 seconds.
+Check large upgrades separately for this deadline.
