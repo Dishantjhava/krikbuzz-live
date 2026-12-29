@@ -1,3 +1,4 @@
+import { Delivery } from './Delivery';
 import { useEffect, useRef, useState } from 'react';
 import {
   Box,
@@ -26,7 +27,7 @@ export function describe(b: Ball) {
     4: 'Four',
     6: 'Six',
   };
-  return names[b.outcome];
+  return b.tracking?.dismissal ? 'Wicket · ' + b.tracking.dismissal : names[b.outcome];
 }
 export type Selection = { ball: Ball };
 type Engine = ReturnType<typeof createScene>;
@@ -140,103 +141,106 @@ export function Viewer({
   }
   const label = done ? 'Replay animation' : paused ? 'Play animation' : 'Pause animation';
   return (
-    <div className="viewer" ref={panel} role="group" aria-label="Illustrative cricket replay">
-      <canvas ref={canvas} aria-hidden="true" hidden={!ball || !engine || failed} />
-      <div className="caption">
-        <span>
-          <Box size={15} />
-          {reviewing ? '3D replay' : '3D simulation'}
-        </span>
-        {ball && (
-          <strong>
-            <span>
-              {ball.innings === 1 ? 'IND' : 'AUS'} · {ball.over - 1}.{ball.position}
-            </span>{' '}
-            {describe(ball)}
-          </strong>
-        )}
-      </div>
-      {(!ball || failed || !engine) && (
-        <div className="cover">
-          {!ball
-            ? 'Waiting for the first delivery'
-            : failed
-              ? '3D unavailable · Scoreboard active'
-              : 'Loading the stadium…'}
+    <>
+      <div className="viewer" ref={panel} role="group" aria-label="Illustrative cricket replay">
+        <canvas ref={canvas} aria-hidden="true" hidden={!ball || !engine || failed} />
+        <div className="caption">
+          <span>
+            <Box size={15} />
+            {reviewing ? '3D replay' : '3D stadium'}
+          </span>
+          {ball && (
+            <strong>
+              <span>
+                {ball.innings === 1 ? 'IND' : 'AUS'} · {ball.over - 1}.{ball.position}
+              </span>{' '}
+              {describe(ball)}
+            </strong>
+          )}
         </div>
-      )}
-      <div className="controls">
-        {ball && engine && !failed && (
-          <>
-            <button aria-label={label} title={label} onClick={toggle}>
-              {done ? (
-                <RotateCcw />
-              ) : paused ? (
-                <Play fill="currentColor" />
-              ) : (
-                <Pause fill="currentColor" />
+        {(!ball || failed || !engine) && (
+          <div className="cover">
+            {!ball
+              ? 'Waiting for the first delivery'
+              : failed
+                ? '3D unavailable · Scoreboard active'
+                : 'Loading the stadium…'}
+          </div>
+        )}
+        <div className="controls">
+          {ball && engine && !failed && (
+            <>
+              <button aria-label={label} title={label} onClick={toggle}>
+                {done ? (
+                  <RotateCcw />
+                ) : paused ? (
+                  <Play fill="currentColor" />
+                ) : (
+                  <Pause fill="currentColor" />
+                )}
+              </button>
+              {!done && (
+                <button title="Replay this ball" aria-label="Replay this ball" onClick={replay}>
+                  <RotateCcw />
+                </button>
               )}
-            </button>
-            {!done && (
-              <button title="Replay this ball" aria-label="Replay this ball" onClick={replay}>
-                <RotateCcw />
-              </button>
-            )}
-            <input
-              ref={progress}
-              aria-label="Animation position"
-              min="0"
-              max={duration}
-              step=".01"
-              type="range"
-              defaultValue={0}
-              onInput={(e) => {
-                if (!pin) hold(ball);
-                playhead.current = e.currentTarget.valueAsNumber;
-                pause(true);
-                finish(false);
-                redraw((n) => n + 1);
+              <input
+                ref={progress}
+                aria-label="Animation position"
+                min="0"
+                max={duration}
+                step=".01"
+                type="range"
+                defaultValue={0}
+                onInput={(e) => {
+                  if (!pin) hold(ball);
+                  playhead.current = e.currentTarget.valueAsNumber;
+                  pause(true);
+                  finish(false);
+                  redraw((n) => n + 1);
+                }}
+              />
+              <label className="cam">
+                <CameraIcon />
+                <span>{view}</span>
+                <ChevronDown />
+                <select
+                  aria-label="Camera angle"
+                  value={view}
+                  onChange={(e) => setView(e.target.value as Camera)}
+                >
+                  <option>Broadcast</option>
+                  <option>Side on</option>
+                  <option>Aerial</option>
+                </select>
+              </label>
+              {document.fullscreenEnabled && (
+                <button
+                  aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  onClick={() =>
+                    expanded ? document.exitFullscreen() : panel.current?.requestFullscreen()
+                  }
+                >
+                  {expanded ? <Minimize /> : <Maximize />}
+                </button>
+              )}
+            </>
+          )}
+          {reviewing && (
+            <button
+              className="resume"
+              onClick={() => {
+                hold(undefined);
+                onPin();
+                pause(false);
               }}
-            />
-            <label className="cam">
-              <CameraIcon />
-              <span>{view}</span>
-              <ChevronDown />
-              <select
-                aria-label="Camera angle"
-                value={view}
-                onChange={(e) => setView(e.target.value as Camera)}
-              >
-                <option>Broadcast</option>
-                <option>Side on</option>
-                <option>Aerial</option>
-              </select>
-            </label>
-            {document.fullscreenEnabled && (
-              <button
-                aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'}
-                onClick={() =>
-                  expanded ? document.exitFullscreen() : panel.current?.requestFullscreen()
-                }
-              >
-                {expanded ? <Minimize /> : <Maximize />}
-              </button>
-            )}
-          </>
-        )}
-        {reviewing && (
-          <button
-            className="resume"
-            onClick={() => {
-              hold(undefined);
-              onPin();
-              pause(false);
-            }}
-          >
-            Go live
-          </button>
-        )}
+            >
+              Go live
+            </button>
+          )}
+        </div>
       </div>
-    </div>
+      <Delivery ball={ball} />
+    </>
   );
 }

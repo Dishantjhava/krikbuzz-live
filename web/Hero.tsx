@@ -77,13 +77,11 @@ export function Hero({
   status,
   recovered,
   retry,
-  children,
 }: {
   match: Snapshot;
   status: Status;
   recovered: number;
   retry: () => void;
-  children?: React.ReactNode;
 }) {
   const i = current(match);
   const recent = match.recent;
@@ -97,48 +95,41 @@ export function Hero({
   const interrupted = ['Reconnecting', 'Offline', 'Error'].includes(status);
   return (
     <section className="hero" aria-label="Live scoreboard">
-      <div className={children ? 'broadcast' : undefined}>
-        <div className="stadium">
-          <div className="context">
-            <span role="status" className={'badge ' + (status !== 'Live' ? 'offline' : '')}>
-              <i />
-              {status}
-            </span>
-            <span>T20 · Demo match</span>
-            <span className="venue">
-              <MapPin size={14} /> Wankhede Stadium, Mumbai
-            </span>
-          </div>
-          <h1 className="sr">India vs Australia</h1>
-          <div
-            className="sides"
-            aria-live={status === 'Live' ? 'polite' : 'off'}
-            aria-atomic="true"
-          >
-            <Side team="IND" match={match} />
-            <div className="versus">VS</div>
-            <Side team="AUS" match={match} />
-          </div>
-          <div className="situation">
-            {interrupted ? (
-              <>
-                Last known score{' '}
-                <button className="retry-feed" onClick={retry}>
-                  Retry now
-                </button>
-              </>
-            ) : status === 'Catching up' ? (
-              'Restoring missed deliveries…'
-            ) : recovered ? (
-              <span role="status">
-                Recovered {recovered} {recovered === 1 ? 'delivery' : 'deliveries'}
-              </span>
-            ) : (
-              (i.freeHit && !finished(i, target) ? 'Free hit · ' : '') + situation(match)
-            )}
-          </div>
+      <div className="stadium">
+        <div className="context">
+          <span role="status" className={'badge ' + (status !== 'Live' ? 'offline' : '')}>
+            <i />
+            {status}
+          </span>
+          <span>T20 · Demo match</span>
+          <span className="venue">
+            <MapPin size={14} /> Wankhede Stadium, Mumbai
+          </span>
         </div>
-        {children}
+        <h1 className="sr">India vs Australia</h1>
+        <div className="sides" aria-live={status === 'Live' ? 'polite' : 'off'} aria-atomic="true">
+          <Side team="IND" match={match} />
+          <div className="versus">VS</div>
+          <Side team="AUS" match={match} />
+        </div>
+        <div className="situation">
+          {interrupted ? (
+            <>
+              Last known score{' '}
+              <button className="retry-feed" onClick={retry}>
+                Retry now
+              </button>
+            </>
+          ) : status === 'Catching up' ? (
+            'Restoring missed deliveries…'
+          ) : recovered ? (
+            <span role="status">
+              Recovered {recovered} {recovered === 1 ? 'delivery' : 'deliveries'}
+            </span>
+          ) : (
+            (i.freeHit && !finished(i, target) ? 'Free hit · ' : '') + situation(match)
+          )}
+        </div>
       </div>
       <div className="strip">
         <div className="over">

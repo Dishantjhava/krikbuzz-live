@@ -137,12 +137,13 @@ export function Arena(props: ComponentProps<typeof Hero>) {
   const anchor = useRef<HTMLDivElement>(null);
   function watch(ball: Ball) {
     setPin({ ball });
-    const el = anchor.current?.previousElementSibling?.querySelector<HTMLElement>('.viewer');
+    const el = anchor.current?.querySelector<HTMLElement>('.viewer');
     if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'center' });
   }
   return (
     <>
-      <Hero {...props}>
+      <Hero {...props} />
+      <div className="stadium-stage" ref={anchor}>
         <Viewer
           latest={match.recent.at(-1)}
           pin={pin}
@@ -154,8 +155,8 @@ export function Arena(props: ComponentProps<typeof Hero>) {
             }
           }}
         />
-      </Hero>
-      <div className="analytics" ref={anchor}>
+      </div>
+      <div className="analytics">
         <section className="panel progress-chart" aria-label="Over analysis">
           <div className="chart-head">
             <h2>
