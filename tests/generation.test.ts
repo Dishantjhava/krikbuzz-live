@@ -67,6 +67,7 @@ it('accepts one assistant choice on both models without a CLI trace, preserving 
           ? { max_tokens: 48, temperature: 0 }
           : {
               max_completion_tokens: task === 'ask' ? 120 : 220,
+              ...(task === 'ask' ? { temperature: 0, seed: 42 } : {}),
               response_format: {
                 type: 'json_schema',
                 json_schema: {

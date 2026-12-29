@@ -2,6 +2,7 @@ import { it, expect, vi } from 'vitest';
 import * as ask from '../server/ask.ts';
 import type { Pool } from 'pg';
 import { runSmoke } from '../scripts/ai.ts';
+import { tools } from '../server/ai-schema.ts';
 import { Generation, models, workersAI, type Task } from '../server/generation.ts';
 
 const guard = '--confirmed-free';
@@ -705,6 +706,42 @@ it('separates DNS, connection and deadline failures without a retry', async () =
     });
   }
 });
+it('sends the full Ask vocabulary with deterministic settings and no oracle hint', async () => {
+  let settings, messages;
+  const r = await check(
+    async (_, init) => {
+      const { messages: sent, ...rest } = JSON.parse(String(init!.body));
+      messages = sent;
+      settings = rest;
+      return choices('{"tool":"leader","innings":1}');
+    },
+    {},
+    [guard, '--task=ask'],
+  );
+  expect(r).toMatchObject({ ok: true, reservations: ['ask'], attempts: ['ask'] });
+  expect(settings).toMatchObject({
+    temperature: 0,
+    seed: 42,
+    max_completion_tokens: 120,
+    stream: false,
+    chat_template_kwargs: { enable_thinking: false },
+    response_format: { json_schema: { schema: { properties: { tool: { enum: tools } } } } },
+  });
+  const question = 'Who is the top scorer?';
+  const prompt = (tool: 'leader' | 'score' | 'player') =>
+    ask.askTask(
+      question,
+      1,
+      { tool, innings: tool === 'leader' ? 1 : 2, player: tool === 'player' ? canary : undefined },
+      ['IND', 'AUS'],
+    ).prompt;
+  const content = 'ask-v2\n' + prompt('leader');
+  expect(JSON.stringify(messages) === JSON.stringify([{ role: 'user', content }])).toBe(true);
+  expect(prompt('leader') === prompt('score') && prompt('leader') === prompt('player')).toBe(true);
+  expect(tools.every((tool) => content.includes('\n' + tool + ': '))).toBe(true);
+  expect(content.split(question).length).toBe(2);
+});
+
 it('rejects a wrong scorebook operation and skips the recap', async () => {
   let n = 0;
   const r = await check(async () =>

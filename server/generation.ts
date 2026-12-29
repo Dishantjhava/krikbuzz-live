@@ -22,6 +22,7 @@ export function runtimeTimeout(env: NodeJS.ProcessEnv, task: Task) {
   return raw === undefined ? defaults[task] : parseTimeout(raw);
 }
 export function promptVersion(task: Task) {
+  if (task === 'ask') return 'ask-v2';
   return task === 'commentary' ? 'commentary-v2' : 'scorebook-v1';
 }
 const output = { commentary: 48, ask: 120, summary: 220 };
@@ -215,6 +216,7 @@ export function workersAI(env: NodeJS.ProcessEnv, request = fetch): Provider {
               ? { max_tokens: output[task], temperature: 0 }
               : {
                   max_completion_tokens: output[task],
+                  ...(task === 'ask' ? { temperature: 0, seed: 42 } : {}),
                   response_format: responseFormat(task, factIds),
                   chat_template_kwargs: { enable_thinking: false },
                 }),
