@@ -1,4 +1,15 @@
 import { once } from 'node:events';
+
+it('reuses complete verified pages across reconnects and bounds retention', async () => {
+  const history = new MatchHistory({} as never, 'demo', new ReplayBudget());
+  for (let seq = 1; seq <= 129; seq++) history.remember({ type: 'ball', seq } as never, seq);
+  expect(history.buffered(1)).toBeUndefined();
+  for (let i = 0; i < 64; i++) {
+    const page = await history.page(1, 129, {} as never);
+    expect(page).toHaveLength(128);
+    expect(page[127]).toBe(history.buffered(129));
+  }
+});
 import { expect, it, vi } from 'vitest';
 import { deliver, newMatch } from '../server/engine.ts';
 import { Fan, MatchHistory, ReplayBudget } from '../server/replay.ts';

@@ -73,6 +73,13 @@ export class MatchHistory {
 
   page(after: number, through: number, client: WebSocket) {
     const end = Math.min(through, after + pageSize);
+    const cached: Frame[] = [];
+    for (let seq = after + 1; seq <= end; seq++) {
+      const frame = this.recent.get(seq);
+      if (!frame) break;
+      cached.push(frame);
+    }
+    if (cached.length === end - after) return Promise.resolve(cached);
     const key = after + ':' + end;
     const pending = this.pages.get(key);
     if (pending) {
@@ -161,6 +168,10 @@ export class Fan {
     if (!admitted) this.socket.close(1013, 'Replay busy. Retry with backoff');
   }
 
+  private readonly sent = (error?: Error | null) => {
+    if (error) this.socket.terminate();
+  };
+
   private send(frame: Frame) {
     if (this.socket.readyState !== WebSocket.OPEN) return false;
     if (
@@ -170,9 +181,7 @@ export class Fan {
       this.socket.terminate();
       return false;
     }
-    this.socket.send(frame.text, (error) => {
-      if (error) this.socket.terminate();
-    });
+    this.socket.send(frame.text, this.sent);
     // Queued locally. Only the spectator knows its last applied sequence.
     this.cursor = frame.seq;
     return true;
