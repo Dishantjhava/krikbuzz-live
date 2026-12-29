@@ -40,11 +40,11 @@ services:
       - key: AI_COMMENTARY_MODE
         value: 'highlights'
       - key: AI_COMMENTARY_DAILY_LIMIT
-        value: '2'
+        value: '600'
       - key: AI_ASK_DAILY_LIMIT
-        value: '2'
+        value: '60'
       - key: AI_SUMMARY_DAILY_LIMIT
-        value: '1'
+        value: '40'
 
   - type: keyvalue
     name: krikbuzz-redis
