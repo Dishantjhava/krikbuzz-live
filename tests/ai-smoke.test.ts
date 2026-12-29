@@ -103,6 +103,10 @@ async function check(fake: typeof fetch, options: Options = {}, args = [guard]) 
           'deadlinePhase',
           'networkError',
           'rateLimited',
+          'expectedOperation',
+          'observedOperation',
+          'expectedInnings',
+          'observedInnings',
         ].includes(k),
       ),
     ).toBe(true);
@@ -710,6 +714,10 @@ it('rejects a wrong scorebook operation and skips the recap', async () => {
   expect(r.rows[1]).toMatchObject({
     verdict: 'rejected',
     reason: 'wrong_operation',
+    expectedOperation: 'leader',
+    observedOperation: 'score',
+    expectedInnings: 1,
+    observedInnings: 1,
     shape: 'choices',
   });
   expect(r.ok).toBe(false);
@@ -773,6 +781,23 @@ it('distinguishes invalid Ask plans after a completed Gemma response without lea
         },
       ],
     });
+    const row = result.rows[0];
+    if (reason.startsWith('wrong_')) {
+      expect(row).toMatchObject({
+        expectedOperation: 'leader',
+        expectedInnings: 1,
+        observedOperation: reason === 'wrong_operation' ? 'score' : 'leader',
+        observedInnings: reason === 'wrong_innings' ? 2 : 1,
+      });
+    } else {
+      for (const key of [
+        'expectedOperation',
+        'observedOperation',
+        'expectedInnings',
+        'observedInnings',
+      ])
+        expect(row).not.toHaveProperty(key);
+    }
     expect(JSON.stringify(result.rows).includes('Who is the top scorer?')).toBe(false);
   }
 });

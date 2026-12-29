@@ -149,7 +149,20 @@ export function interpret(question: string, current: number, order: Team[]): Pla
     }
   return 'I can only verify recorded cricket statistics. Try a full batter name, the current score or a completed over.';
 }
-export function askTask(question: string, current: number, expected: Plan, order: Team[]) {
+export type PlanMismatch = {
+  expectedOperation: Plan['tool'];
+  observedOperation: Plan['tool'];
+  expectedInnings: 1 | 2;
+  observedInnings: 1 | 2;
+};
+
+export function askTask(
+  question: string,
+  current: number,
+  expected: Plan,
+  order: Team[],
+  onMismatch?: (fields: PlanMismatch) => void,
+) {
   return {
     prompt:
       'Return one JSON plan only. Top scorer: leader. Batter stats: player. Team total: score. ' +
@@ -180,9 +193,30 @@ export function askTask(question: string, current: number, expected: Plan, order
         } as const;
       }
       const p = parsed.data;
-      if (p.tool !== expected.tool) return { ok: false, reason: 'wrong_operation' } as const;
-      if (p.innings !== expected.innings) return { ok: false, reason: 'wrong_innings' } as const;
-      if (p.player !== expected.player) return { ok: false, reason: 'wrong_player' } as const;
+      const reason =
+        p.tool !== expected.tool
+          ? 'wrong_operation'
+          : p.innings !== expected.innings
+            ? 'wrong_innings'
+            : p.player !== expected.player
+              ? 'wrong_player'
+              : undefined;
+      if (reason) {
+        // Only the smoke CLI opts in. Never pass through a plan or player field.
+        if (
+          onMismatch &&
+          tools.includes(expected.tool) &&
+          (expected.innings === 1 || expected.innings === 2) &&
+          (p.innings === 1 || p.innings === 2)
+        )
+          onMismatch({
+            expectedOperation: expected.tool,
+            observedOperation: p.tool,
+            expectedInnings: expected.innings,
+            observedInnings: p.innings,
+          });
+        return { ok: false, reason } as const;
+      }
       return { ok: true, value: p } as const;
     },
   };

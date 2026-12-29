@@ -11,7 +11,7 @@ import {
   type Task,
 } from '../server/generation.ts';
 import { lineTask } from '../server/commentary.ts';
-import { askTask, battingOrder, interpret } from '../server/ask.ts';
+import { askTask, battingOrder, interpret, type PlanMismatch } from '../server/ask.ts';
 import { summaryTask } from '../server/recaps.ts';
 import { deliver, newMatch } from '../shared/scoring.ts';
 import type { Match } from '../shared/cricket.ts';
@@ -19,7 +19,7 @@ import type { Match } from '../shared/cricket.ts';
 const milliseconds = (value?: number) =>
   value === undefined ? null : Math.round(value * 100) / 100;
 
-function askFixture(match: Match) {
+function askFixture(match: Match, onMismatch: (fields: PlanMismatch) => void) {
   const question = 'Who is the top scorer?';
   const current = match.innings.length;
   const order = battingOrder(match);
@@ -32,7 +32,7 @@ function askFixture(match: Match) {
     parsed.player !== undefined
   )
     return;
-  return askTask(question, current, parsed, order);
+  return askTask(question, current, parsed, order, onMismatch);
 }
 
 function openLocal(timeout?: number) {
@@ -84,9 +84,11 @@ export async function runSmoke(
     for (const task of tasks) {
       const start = performance.now();
       const trace: Diagnostic = { httpStatus: null };
+      let mismatch: PlanMismatch | undefined;
       let verdict: 'unavailable' | 'rejected' | 'validated' = 'unavailable';
       try {
-        const spec = task === 'ask' ? askFixture(match) : specs[task];
+        const spec =
+          task === 'ask' ? askFixture(match, (fields) => (mismatch = fields)) : specs[task];
         if (!spec) {
           trace.reason = 'smoke_expectation_mismatch';
         } else {
@@ -119,6 +121,7 @@ export async function runSmoke(
           cloudflareCode: trace.cloudflareCode,
           shape: trace.shape,
           ...trace.completion,
+          ...mismatch,
           totalTokens: trace.totalTokens,
         }),
       );
