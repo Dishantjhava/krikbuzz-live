@@ -1,0 +1,109 @@
+{
+  "name": "ai-faults",
+  "started": "2026-12-28T18:29:49.688Z",
+  "revision": "9e85265b6734543fd48e8cecffb69ca436b62aeb",
+  "uncommittedHarness": false,
+  "sourceSha256": "851b56b94d1be9d423197dc65fb3ba63f246e426a72eee8baec4c9a8fb6a337c",
+  "node": "v24.14.1",
+  "os": "Windows_NT 10.0.26300",
+  "cpu": "Intel(R) Core(TM) Ultra 5 125H",
+  "ramMiB": 15805,
+  "freeBeforeMiB": 1826,
+  "postgres": "17.12",
+  "redis": "7.4.12",
+  "replay": { "from": "A", "to": "B", "since": 1, "through": 3, "connectToFinalCallbackMs": 12.61 },
+  "idle": { "elapsedMs": 3005.12, "scheduledHeads": 12, "gateways": 2, "healthyFans": 4 },
+  "phases": [
+    {
+      "seq": 4,
+      "phase": 0,
+      "afterGatewayACheckMs": 11.47,
+      "callbackMs": [525.86, 525.25, 504.95, 525.69],
+      "beforeTickToLastCallbackMs": 525.86
+    },
+    {
+      "seq": 5,
+      "phase": 250,
+      "afterGatewayACheckMs": 258.28,
+      "callbackMs": [266.75, 266.51, 251, 266.68],
+      "beforeTickToLastCallbackMs": 266.75
+    },
+    {
+      "seq": 6,
+      "phase": 450,
+      "afterGatewayACheckMs": 449.69,
+      "callbackMs": [71.32, 70.87, 71.02, 71.07],
+      "beforeTickToLastCallbackMs": 71.32
+    }
+  ],
+  "clock": { "at": 1798482595875, "offsetMs": 1.48, "rttMs": 2.03 },
+  "lastCallbackMs": {
+    "n": 3,
+    "min": 71.32,
+    "mean": 287.98,
+    "median": 266.75,
+    "p95": 525.86,
+    "p99": 525.86,
+    "max": 525.86
+  },
+  "slowClosed": true,
+  "checks": {
+    "expected": 24,
+    "received": 24,
+    "applied": 24,
+    "missing": 0,
+    "rawDuplicates": 0,
+    "suppressed": 0,
+    "duplicateApplied": 0,
+    "outOfOrder": 0,
+    "mismatch": 0,
+    "invalid": 0,
+    "unexpected": 0
+  },
+  "lines": { "reclaimed": true, "oldClaimRejected": true, "reconnectedAt": 4, "sharedCalls": 1 },
+  "workers": [
+    {
+      "cpuPct": 8.23,
+      "peakRssMiB": 195.38,
+      "loopP99Ms": 20.56,
+      "loopMaxMs": 59.64,
+      "peakPool": 2,
+      "peakBusy": 1,
+      "checkoutMs": {
+        "n": 142,
+        "min": 0.04,
+        "mean": 0.56,
+        "median": 0.23,
+        "p95": 0.42,
+        "p99": 15.24,
+        "max": 31.98
+      },
+      "scoreReads": { "periodic": 13, "otherHead": 2, "singleBall": 6, "replayPages": 0 },
+      "publicRankMs": null,
+      "personalRankMs": null
+    },
+    {
+      "cpuPct": 8.28,
+      "peakRssMiB": 146.46,
+      "loopP99Ms": 20.28,
+      "loopMaxMs": 44.66,
+      "peakPool": 2,
+      "peakBusy": 1,
+      "checkoutMs": {
+        "n": 139,
+        "min": 0.05,
+        "mean": 0.68,
+        "median": 0.23,
+        "p95": 0.45,
+        "p99": 29.96,
+        "max": 30.63
+      },
+      "scoreReads": { "periodic": 13, "otherHead": 2, "singleBall": 6, "replayPages": 1 },
+      "publicRankMs": null,
+      "personalRankMs": null
+    }
+  ],
+  "driver": { "cpuPct": 6.85, "peakRssMiB": 114.71, "loopP99Ms": 23.02, "loopMaxMs": 67.31 },
+  "pass": true,
+  "cleanup": { "schemaGone": true, "subscribers": 0, "watermark": 0 }
+}
