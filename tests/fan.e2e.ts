@@ -1490,3 +1490,79 @@ withMatch('match centre still updates if the stadium cannot load', async ({ page
   await page.getByRole('link', { name: 'Scorecard', exact: true }).click();
   await expect(page.locator('.full .stats table').first().locator('tbody tr')).toHaveCount(11);
 });
+
+withMatch(
+  'broadcast clock aligns a delayed mobile viewer with desktop and keeps replay private',
+  async ({ page, browser, demo }) => {
+    const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      // Record inputs to the renderer, independent of GPU speed on the test runner.
+      for (const device of [page, mobile]) {
+        await device.route(/\/assets\/scene-[^/]+\.js$/, (route) =>
+          route.fulfill({
+            contentType: 'text/javascript',
+            body: `export function createScene(canvas){
+          return {dispose(){},draw(ball,time){
+            if(time>0 && time<2.42 && canvas.dataset.seq!==String(ball.seq)){
+              canvas.dataset.seq=String(ball.seq);
+              canvas.dataset.start=String(performance.timeOrigin+performance.now()-time*1000);
+              canvas.dataset.first=String(time);
+            }
+          }}
+        }`,
+          }),
+        );
+      }
+      await mobile.addInitScript(() => {
+        const now = Date.now;
+        Date.now = () => now() + 3_600_000;
+        const message = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')!;
+        Object.defineProperty(WebSocket.prototype, 'onmessage', {
+          ...message,
+          set(fn) {
+            message.set!.call(
+              this,
+              fn &&
+                ((event: MessageEvent) => {
+                  if (JSON.parse(event.data).type === 'ball')
+                    setTimeout(() => fn.call(this, event), 950);
+                  else fn.call(this, event);
+                }),
+            );
+          },
+        });
+      });
+      await Promise.all([page.goto(demo.url), mobile.goto(demo.url)]);
+      for (const device of [page, mobile]) {
+        await expect(device.locator('.viewer')).toHaveAttribute('data-clock', 'synced');
+        await expect(device.locator('.badge')).toContainText(/live/i);
+        await expect(device.locator('.viewer input')).toBeVisible();
+      }
+      await demo.play(6);
+      const [a, b] = await Promise.all(
+        [page, mobile].map(async (device) => {
+          const canvas = device.locator('.viewer canvas');
+          await expect(canvas).toHaveAttribute('data-seq', '56');
+          return Number(await canvas.getAttribute('data-start'));
+        }),
+      );
+      const delta = Math.abs(a! - b!);
+      console.log('Estimated playback start difference (ms)', Math.round(delta));
+      expect(delta).toBeLessThan(200);
+      expect(
+        Number(await mobile.locator('.viewer canvas').getAttribute('data-first')),
+      ).toBeGreaterThan(0.25);
+      await mobile.locator('.viewer input').fill('0.31');
+      await expect(mobile.locator('.viewer')).toHaveAttribute('data-clock', 'replay');
+      await demo.play(1);
+      await expect(page.locator('.viewer')).toHaveAttribute('data-seq', '57');
+      await expect(mobile.locator('.total')).toContainText('64/1');
+      await expect(mobile.locator('.viewer')).toHaveAttribute('data-seq', '56');
+      await mobile.getByRole('button', { name: 'Go live', exact: true }).click();
+      await expect(mobile.locator('.viewer')).toHaveAttribute('data-clock', 'synced');
+      await expect(mobile.locator('.viewer')).toHaveAttribute('data-seq', '57');
+    } finally {
+      await mobile.close();
+    }
+  },
+);

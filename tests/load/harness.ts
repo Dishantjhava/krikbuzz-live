@@ -23,8 +23,10 @@ export async function until(
   }
 }
 export async function save(name: string, report: unknown) {
-  await mkdir('benchmarks', { recursive: true });
-  await writeFile('benchmarks/' + name + '.json', JSON.stringify(report, null, 2) + '\n');
+  const directory =
+    process.env.KRIKBUZZ_TEST_REPORTS === 'local' ? 'test-results/scale' : 'benchmarks';
+  await mkdir(directory, { recursive: true });
+  await writeFile(directory + '/' + name + '.json', JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report));
 }
 

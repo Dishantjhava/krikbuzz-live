@@ -146,6 +146,7 @@ export function Arena(props: ComponentProps<typeof Hero>) {
       <div className="stadium-stage" ref={anchor}>
         <Viewer
           latest={match.recent.at(-1)}
+          previous={match.recent.at(-2)}
           pin={pin}
           onPin={(next) => {
             setPin(next);

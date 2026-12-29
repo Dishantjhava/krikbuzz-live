@@ -95,11 +95,14 @@ export async function lab(
         await pool.end();
       }
     }
-    const directory = name.startsWith('ai')
-      ? 'benchmarks/ai/'
-      : name === 'chat'
-        ? 'benchmarks/day4/'
-        : 'benchmarks/day3/';
+    const directory =
+      process.env.KRIKBUZZ_TEST_REPORTS === 'local'
+        ? 'test-results/scale/'
+        : name.startsWith('ai')
+          ? 'benchmarks/ai/'
+          : name === 'chat'
+            ? 'benchmarks/day4/'
+            : 'benchmarks/day3/';
     await mkdir(directory, { recursive: true });
     const file =
       directory + name + '-' + started.replace(/\D/g, '') + (out.pass ? '' : '-failed') + '.json';

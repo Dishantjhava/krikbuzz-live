@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import type { Ball } from '../../shared/cricket';
 import type { Camera, createScene } from './scene';
+import { useBroadcast } from './useBroadcast';
+import { liveSeconds } from './timeline';
 import { duration } from './motion';
 
 export function describe(b: Ball) {
@@ -34,10 +36,12 @@ type Engine = ReturnType<typeof createScene>;
 
 export function Viewer({
   latest,
+  previous,
   pin,
   onPin,
 }: {
   latest?: Ball;
+  previous?: Ball;
   pin?: Selection;
   onPin: (selection?: Selection) => void;
 }) {
@@ -56,8 +60,10 @@ export function Viewer({
   const playhead = useRef(0),
     progress = useRef<HTMLInputElement>(null);
   const [held, hold] = useState<Ball>();
-  const ball = pin?.ball ?? held ?? latest;
+  const broadcast = useBroadcast(latest, previous);
+  const ball = pin?.ball ?? held ?? broadcast.ball;
   const reviewing = !!pin || !!held;
+  const offset = reviewing ? undefined : broadcast.offset;
   useEffect(() => {
     if (pin) {
       hold(undefined);
@@ -100,6 +106,7 @@ export function Viewer({
   }, [ball?.seq, pin]);
   useEffect(() => {
     if (!ball || !engine || !visible || failed) return;
+    const at = Date.parse(ball.at);
     let frame = 0,
       previous = performance.now();
     function render(now: number) {
@@ -107,7 +114,9 @@ export function Viewer({
         frame = requestAnimationFrame(render);
         return;
       }
-      if (!paused)
+      if (!paused && offset !== undefined && Number.isFinite(at)) {
+        playhead.current = liveSeconds(at, performance.now() + offset);
+      } else if (!paused)
         playhead.current = Math.min(
           duration,
           playhead.current + Math.max(0, Math.min(300, now - previous)) / 1000,
@@ -120,12 +129,13 @@ export function Viewer({
         return;
       }
       if (progress.current) progress.current.value = String(playhead.current);
-      if (playhead.current >= duration) finish(true);
-      else if (!paused) frame = requestAnimationFrame(render);
+      const ended = playhead.current >= duration;
+      finish(ended);
+      if (!ended && !paused) frame = requestAnimationFrame(render);
     }
     render(previous);
     return () => cancelAnimationFrame(frame);
-  }, [engine, ball, pin, paused, view, resize, visible, failed]);
+  }, [engine, ball, pin, paused, view, resize, visible, failed, offset]);
   function replay() {
     if (!ball) return;
     onPin({ ball });
@@ -142,7 +152,14 @@ export function Viewer({
   const label = done ? 'Replay animation' : paused ? 'Play animation' : 'Pause animation';
   return (
     <>
-      <div className="viewer" ref={panel} role="group" aria-label="Illustrative cricket replay">
+      <div
+        className="viewer"
+        data-seq={ball?.seq}
+        data-clock={reviewing ? 'replay' : offset === undefined ? 'local' : 'synced'}
+        ref={panel}
+        role="group"
+        aria-label="Illustrative cricket replay"
+      >
         <canvas ref={canvas} aria-hidden="true" hidden={!ball || !engine || failed} />
         <div className="caption">
           <span>

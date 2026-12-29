@@ -1,10 +1,11 @@
 import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { compare, correct, rig, save, until } from './harness.ts';
-import { calibrate, distribution } from './metrics.ts';
+import { clockSample } from '../../web/arena/timeline.ts';
+import { calibrate, distribution, epoch } from './metrics.ts';
 
 const free = () => Math.floor(os.freemem() / 1024 ** 2);
-const stages: object[] = [];
+const stages: { size: number; pass?: boolean; [key: string]: unknown }[] = [];
 const reserve = 768;
 for (const size of [100, 250, 500, 1000]) {
   // Leave headroom for two workers, socket buffers and unrelated desktop use.
@@ -16,8 +17,31 @@ for (const size of [100, 250, 500, 1000]) {
   const r = await rig('capacity');
   let minimum = free();
   try {
+    const offsets: number[] = [];
+    const timing = await calibrate(r.db.pool);
+    // One browser-style clock calibration per socket, in bounded batches.
+    async function sample(i: number) {
+      let best: ReturnType<typeof clockSample>;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const start = epoch();
+        const response = await fetch(r.address(i).replace('ws:', 'http:') + '/api/clock', {
+          signal: AbortSignal.timeout(2500),
+        });
+        const end = epoch();
+        if (!response.ok || response.headers.get('cache-control') !== 'no-store')
+          throw Error('Clock request failed');
+        const { serverMs } = (await response.json()) as { serverMs: number };
+        const reading = clockSample(start, end, serverMs);
+        if (reading && (!best || reading.rtt < best.rtt)) best = reading;
+        if (best && best.rtt <= 80) break;
+      }
+      if (!best) throw Error('No usable clock reading');
+      offsets.push(Math.abs(best.offset - timing.offsetMs));
+    }
     while (r.fans.length < size && minimum > reserve) {
-      await r.add(Math.min(50, size - r.fans.length));
+      const first = r.fans.length;
+      await r.add(Math.min(50, size - first));
+      await Promise.all(Array.from({ length: r.fans.length - first }, (_, i) => sample(first + i)));
       minimum = Math.min(minimum, free());
       if (r.fans.some((f) => f.failures)) break;
     }
@@ -54,7 +78,10 @@ for (const size of [100, 250, 500, 1000]) {
       metrics: state.metrics,
       pool: state.connections,
     }));
+    const clockErrorMs = distribution(offsets);
     const pass =
+      clockErrorMs?.n === size &&
+      clockErrorMs.p95 < 100 &&
       correct(checks) &&
       subscriptions === 2 &&
       history.length === 10 &&
@@ -64,6 +91,7 @@ for (const size of [100, 250, 500, 1000]) {
       pass,
       before,
       minimum,
+      clockErrorMs,
       handshakeMs: distribution(connected),
       subscriptions,
       checks,
@@ -81,3 +109,13 @@ for (const size of [100, 250, 500, 1000]) {
   }
 }
 await save('capacity', { reserve, stages });
+
+if (
+  process.env.KRIKBUZZ_TEST_REPORTS === 'local' &&
+  (stages.length !== 4 || stages.some((stage) => !stage.pass))
+) {
+  console.error(
+    'Capacity review incomplete. Check the last stage in test-results/scale/capacity.json.',
+  );
+  process.exitCode = 1;
+}
