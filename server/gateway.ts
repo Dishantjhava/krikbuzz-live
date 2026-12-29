@@ -6,10 +6,12 @@ import { WebSocketServer } from 'ws';
 import { LiveMatch } from './live.ts';
 import { ReplayBudget } from './replay.ts';
 import { ChatHub } from './chat-live.ts';
+import { ops, track } from './operations.ts';
 
 type Options = { prefix?: string; origins?: string; heartbeatMs?: number; reconcileMs?: number };
 
 function reject(socket: Duplex, status: number) {
+  ops.rejected++;
   if (!socket.destroyed) {
     socket.end(
       'HTTP/1.1 ' + status + ' Upgrade rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
@@ -52,6 +54,7 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
   }
 
   async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+    ops.attempts++;
     socket.on('error', () => socket.destroy());
     if (stopping || pending.size >= 1024) return reject(socket, 503);
     const url = req.url ?? '';
@@ -93,6 +96,7 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
         if (latest === undefined) return reject(socket, 404);
         if (Number(since) > latest) return reject(socket, 409);
         server.handleUpgrade(req, socket, head, (ws) => {
+          track(ws, 'chat', Number(since));
           chat.join(id, ws, Number(since));
           socket.resume();
         });
@@ -137,6 +141,7 @@ export function installGateway(app: FastifyInstance, pool: Pool, options: Option
       if (cursor > Math.max(boundary, ticket.through)) return reject(socket, 409);
       if (cursor < Math.max(boundary, ticket.through) && budget.full) return reject(socket, 503);
       server.handleUpgrade(req, socket, head, (ws) => {
+        track(ws, 'score', cursor);
         match.join(ws, cursor, boundary, ticket.through, () => release(id, match));
         socket.resume();
       });

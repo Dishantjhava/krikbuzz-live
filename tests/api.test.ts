@@ -87,9 +87,19 @@ it('checks identity and current role, and returns the official match and replay 
     const login = await post('/api/auth/login', { email, password });
     expect(login.json()).toEqual({ token: expect.any(String), user });
     expect((await post(url, undefined, token)).statusCode).toBe(403);
+    const metrics = (jwt?: string) => app.inject({
+      url: '/api/admin/metrics', headers: jwt ? { authorization: 'Bearer ' + jwt } : {},
+    });
+    expect((await metrics()).statusCode).toBe(401);
+    expect((await metrics(token)).statusCode).toBe(403);
+    expect((await app.inject('/api/ready')).json()).toEqual({ ready: true });
     await db.pool.query("UPDATE users SET role='admin'");
     const adminLogin = await post('/api/auth/login', { email, password });
     const adminToken = adminLogin.json().token;
+    const diagnostics = await metrics(adminToken);
+    expect(diagnostics.json()).toMatchObject({ scope: 'process', redisReady: true });
+    expect(diagnostics.body).not.toContain(adminToken);
+    expect(diagnostics.body).not.toContain(email);
     expect((await post(url, undefined, adminToken)).json().ball).toMatchObject({
       seq: 1,
       type: 'ball',

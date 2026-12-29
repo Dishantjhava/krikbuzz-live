@@ -35,7 +35,12 @@ export function useBroadcast(latest?: Ball, previous?: Ball) {
         if (attempt.signal.aborted) return;
       }
       if (attempt.signal.aborted) return;
-      if (best) setOffset(best.offset);
+      if (best) {
+        setOffset(best.offset);
+        performance.clearMeasures('stadium-clock');
+        performance.measure('stadium-clock', { start: performance.now() - best.rtt,
+          duration: best.rtt, detail: { halfRttMs: best.rtt / 2 } });
+      }
       timer = window.setTimeout(sync, (best ? 60000 : 10000) + Math.random() * 15000);
     }
     void sync();

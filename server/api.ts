@@ -12,6 +12,8 @@ import { installChat } from './chat.ts';
 import { installInsights } from './insights.ts';
 import { capacity } from './capacity.ts';
 import { installAsk } from './ask.ts';
+import { loop, ops } from './operations.ts';
+import { createRedisClient } from './redis.ts';
 
 export async function createApi(
   pool: Pool,
@@ -55,6 +57,45 @@ export async function createApi(
   installAsk(app, pool, ai);
   installChat(app, pool, secret, chat);
   app.get('/api/health', async () => ({ status: 'ok' }));
+  let probe: Promise<boolean> | undefined;
+  let refresh = 0;
+  let redisReady: boolean | undefined;
+  async function dependencies() {
+    const redis = createRedisClient(() => {});
+    const timeout = setTimeout(() => { if (redis.isOpen) redis.destroy(); }, 2500);
+    try {
+      const query = { text: 'SELECT 1', query_timeout: 2000 };
+      const [db, cache] = await Promise.allSettled([
+        pool.query(query),
+        redis.connect().then(() => redis.ping()),
+      ]);
+      redisReady = cache.status === 'fulfilled';
+      return db.status === 'fulfilled' && redisReady;
+    } finally {
+      clearTimeout(timeout);
+      if (redis.isOpen) redis.destroy();
+      refresh = performance.now() + 5000;
+    }
+  }
+  app.get('/api/ready', async (_, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (!probe || performance.now() >= refresh) {
+      refresh = Infinity;
+      probe = dependencies().catch(() => false);
+    }
+    if (await probe && !closing) return { ready: true };
+    return reply.code(503).send({ ready: false });
+  });
+  app.get('/api/admin/metrics', { preHandler: app.authenticate }, async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (req.account?.role !== 'admin') return reply.code(403).send({ error: 'Admin required' });
+    return {
+      scope: 'process', uptime: process.uptime(), cpuMicros: process.cpuUsage(),
+      memoryBytes: process.memoryUsage(), loopP99Ms: loop.percentile(99) / 1e6,
+      pool: { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount },
+      ops, redisReady, generation: ai?.metrics, moderationConfigured: Boolean(chat),
+    };
+  });
   const time = matchClock(pool);
   app.get('/api/clock', async (_, reply) => {
     reply.header('cache-control', 'no-store');

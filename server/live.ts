@@ -4,6 +4,7 @@ import type { Pool, QueryResultRow } from 'pg';
 import { WebSocket } from 'ws';
 import type { Ball } from '../shared/cricket.ts';
 import { createSubscriber } from './redis.ts';
+import { ops } from './operations.ts';
 import { BoardFeed } from './board-feed.ts';
 import { Fan, MatchHistory, maxBufferedBytes, type ReplayBudget } from './replay.ts';
 
@@ -138,7 +139,9 @@ export class LiveMatch {
     const frame = ball && this.history.remember(ball, through);
     this.latest = through;
     for (const ticket of this.connecting) ticket.through = Math.max(ticket.through, through);
+    const started = performance.now();
     await eachFan(this.fans, (fan) => fan.offer(through, frame));
+    ops.broadcastMs.observe(performance.now() - started);
     this.board.check();
   }
 
@@ -164,7 +167,11 @@ export class LiveMatch {
   }
 
   private enqueue(item: number | 'reconcile') {
-    if (this.closed || (typeof item === 'number' && item <= this.latest)) return;
+    if (this.closed) return;
+    if (typeof item === 'number' && item <= this.latest) {
+      ops.duplicates++;
+      return;
+    }
     // Reserve a FIFO position even during bursts, but never accumulate periodic checks.
     if (item === 'reconcile' && this.checking) return;
     if (this.queued >= 256) {

@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { ops } from './operations.ts';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Ball } from '../shared/cricket.ts';
 
@@ -96,9 +97,11 @@ export async function publishNext(pool: Pool, publish: Publish, log: Log) {
   // A database error here leaves a retryable lease, even if Redis already sent it.
   const ack = await pool.query(
     `UPDATE delivery_outbox SET published_at=clock_timestamp(), claim_id=NULL
-     WHERE match_id=$1 AND seq=$2 AND claim_id=$3`,
+     WHERE match_id=$1 AND seq=$2 AND claim_id=$3
+     RETURNING extract(epoch FROM published_at-created_at)*1000 AS delay_ms`,
     identity,
   );
+  if (ack.rows?.[0]) ops.publicationMs.observe(Number(ack.rows[0].delay_ms));
   if (!ack.rowCount) log.warn({ matchId, seq: ball.seq }, 'Outbox claim superseded');
   return true;
 }

@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import { WebSocket } from 'ws';
 import type { Ball } from '../shared/cricket.ts';
+import { ops } from './operations.ts';
 
 export const maxBufferedBytes = 64 * 1024;
 const pageSize = 128;
@@ -157,12 +158,18 @@ export class Fan {
     // A verified jump already has its last frame in the shared buffer.
     const boundary = frame ? through - 1 : through;
     const admitted = this.history.budget.start(async () => {
+      const started = performance.now();
+      ops.replaying++;
+      ops.replays++;
       try {
         await this.catchUp(boundary);
       } catch {
         if (this.socket.readyState !== WebSocket.OPEN) return;
         this.log.warn({ matchId: this.history.id, seq: this.cursor }, 'Replay interrupted');
         this.socket.close(1013, 'Replay failed. Reconnect from last applied sequence');
+      } finally {
+        ops.replaying--;
+        ops.replayMs.observe(performance.now() - started);
       }
     });
     if (!admitted) this.socket.close(1013, 'Replay busy. Retry with backoff');
@@ -178,6 +185,7 @@ export class Fan {
       frame.seq !== this.cursor + 1 ||
       this.socket.bufferedAmount + frame.bytes > maxBufferedBytes
     ) {
+      if (frame.seq === this.cursor + 1) ops.slow++;
       this.socket.terminate();
       return false;
     }

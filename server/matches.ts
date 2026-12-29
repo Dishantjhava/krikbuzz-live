@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import type { Ball, Match, Snapshot } from '../shared/cricket.ts';
 import { transaction } from './database.ts';
 import { deliver, randomOutcome } from './engine.ts';
+import { ops } from './operations.ts';
 
 export async function advance(pool: Pool) {
   return transaction(pool, async (db) => {
@@ -68,9 +69,11 @@ export function startSimulator(pool: Pool, onError: (error: unknown) => void) {
   async function check() {
     try {
       await advance(pool);
+      ops.lastPollMs = Date.now();
       failures = 0;
     } catch (error) {
       failures = Math.min(failures + 1, 5);
+      ops.simulationFailures++;
       onError(error);
     } finally {
       if (!stopped)

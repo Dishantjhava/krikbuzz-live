@@ -48,3 +48,15 @@ The browser test compares calculated starts, not physical scanout.
 Auto steps down after six intervals over 38 ms and up after 120 below 24 ms.
 Low targets 30 fps at 60% linear resolution. Inspect data-frame-ms and
 data-scale on .viewer locally. Hidden tabs and offscreen panels stop drawing.
+
+## Operations
+
+Use /api/health for liveness and /api/ready for SQL and Redis probes shared
+for five seconds. GET /api/admin/metrics requires an admin bearer token.
+Counters reset per process. Compare successive CPU microsecond readings.
+Check waiting pool requests against event loop p99, simulator lastPollMs and
+publication delays. Histogram buckets are disjoint with upper bounds 1, 10,
+100, 500 ms and overflow. Resumed means a positive cursor, including new
+viewers with snapshots. Redis readiness reflects the last probe only.
+The browser Performance measure stadium-clock retains one sample. Half RTT
+is an uncertainty estimate and excludes gateway calibration error.
