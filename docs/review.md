@@ -54,23 +54,23 @@ npm.cmd run test:ai:faults
 1. Stop the local server. Use the existing server-only configuration and the migrated local PostgreSQL database. Keep automatic generation off. The following commands are a manual plan only.
 2. Run `npm.cmd run ai:status`. For each task check `issue` is null, `cooldown` is false and `remaining` is positive. The output excludes the secret and does not verify token permissions. Fix the named setting or wait for a UTC reset as appropriate.
 3. Verify free allowance and billing settings in the Cloudflare dashboard. A PostgreSQL reservation is an attempt, never a guarantee of free usage. Local and Render databases track separate counters and can draw on one provider account.
-4. After confirming allowance and remaining attempts, run **one** Ask diagnostic. The flag acknowledges your check. It cannot guarantee free usage. The optional final argument is valid only with one explicit task. It accepts canonical decimal milliseconds from 1,000 to 15,000 and does not affect the running application.
+4. After confirming allowance and remaining attempts, run **one** Ask diagnostic at the normal deadline. The flag acknowledges your check. It cannot guarantee free usage. Omit the optional diagnostic override for this review.
 
 ```powershell
 $env:AI_GENERATION_ENABLED='false'
 npm.cmd run ai:status
 ```
 
-Stop if Ask has an issue, a cooldown or no remaining reservation. After reviewing the dashboard and the local status, execute once.
+Stop if Ask has an issue, a cooldown, no remaining reservation or a `timeoutMs` other than 6000. After reviewing the dashboard and the local status, execute once.
 
 ```powershell
-npm.cmd run smoke:ai -- --confirmed-free --task=ask --timeout-ms=15000
+npm.cmd run smoke:ai -- --confirmed-free --task=ask
 $askExit = $LASTEXITCODE
 npm.cmd run ai:status
 $askExit
 ```
 
-Require `validated`, `accepted`, HTTP 200 and exit 0. A valid result after six seconds can still miss the ordinary Ask deadline. Use the provider timings to distinguish that from slow local setup. Check the dashboard and the ledger again. Never paste prompts, account information or raw responses into a report.
+Require `validated`, `accepted`, HTTP 200 and exit 0. The six-second deadline covers the provider attempt. Setup and admission also contribute to total time. Check the dashboard and the ledger again. Never paste prompts, account information or raw responses into a report.
 
 | Observation | Action |
 | --- | --- |
@@ -81,6 +81,7 @@ Require `validated`, `accepted`, HTTP 200 and exit 0. A valid result after six s
 | DNS, TLS, connection or unknown transport | Inspect the indicated local network layer. Keep certificate validation enabled. |
 | 429, other HTTP errors | Respect cooldown on 429. Check authorization for 401/403, schema for 400 and service availability for 5xx. |
 | Envelope, output or validation failure | Inspect only the sanitized reason, shape, finish flags and token count. A missing final answer, invalid plan and contradictory operation require separate diagnosis. Keep the validators intact. |
+| Semantic mismatch | Compare `expectedOperation` and `observedOperation`, then `expectedInnings` and `observedInnings`. The smoke expects `leader` in innings 1. The CLI omits player values even for `wrong_player`. A Scorebook fallback in the application cannot pass the smoke. |
 
 Only after a successful Ask review and a new allowance check, consider summary. Review it separately before considering commentary. Both use normal runtime timeouts. Stop on the first failure.
 

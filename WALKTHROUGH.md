@@ -4,7 +4,9 @@
 
 **Why did a 4,000 ms timer yield 4,180 and 4,127 ms?** The owner timed the whole Ask operation. The provider clock started after setup and the reservation. Both attempts ended without a recorded HTTP status. Those observations cannot distinguish a slow connection, provider queue, inference or a delayed response.
 
-**How can we investigate safely?** Show `ai:status` first. One explicitly approved diagnostic can wait up to 15 seconds. Compare header time, body time and the verdict against the ordinary six-second Ask limit. A slow valid response helps isolate timing. A fast wrong answer still fails validation. Never repeat a timed-out call automatically.
+**Why did a fast HTTP 200 fail?** The owner received a complete response in 1,088 ms. The model chose a different operation from the one the question required. For example, a team total and the leading batter both involve runs but answer different questions. The old diagnostics cannot tell us which alternative it chose.
+
+**Why can the fan still get an answer?** The server identifies a supported calculation before contacting Gemma. If Gemma disagrees, the server discards its interpretation, checks the pinned deliveries and labels the result Scorebook. An ambiguous question still needs clarification. The smoke command fails on the same disagreement because it tests model agreement. Show `ai:status` first and use the [manual check](docs/review.md#optional-live-provider-check) only with approval. Never retry automatically.
 
 **What if the worker disappears?** Once the reservation commits, the pending job records its prompt version. A replacement keeps the verified Scorebook instead of spending twice. Meanwhile the separate WebSocket path continues delivering scores.
 
@@ -18,7 +20,7 @@
 ### Other review checks
 
 1. Ask “Who has the most runs?” and open **Show the balls**. Compare the answer to the batting card. The match, round, sequence and question plan identify the answer. A new ball changes the key. Each fan can request a different evidence format.
-2. Ask “Fastest ball?” The simulator records no speed measurement. Explain why the answer must say so. A valid model response can select a supported calculation, while the server computes the numbers.
+2. Ask “Fastest ball?” The simulator records no speed measurement. Explain why the answer must say so. A valid model response can confirm a supported calculation. The server computes the numbers.
 3. Show the [burst comparison](PERFORMANCE.md). The server can share repeated questions. The same IP still has a limit. When the server sends 429 the app keeps the draft and waits before allowing a manual retry. Scores continue independently.
 4. Show `npm run ai:status`. Explain the difference between a local attempt reservation and actual provider usage. Scorebook answers can continue when the budget runs out. Chat stays unpublished if moderation is unavailable.
 5. Explain the next capacity test. Measure a staged ramp with real network latency and reconnects. Separate a socket that merely stays open from one that receives every delivery on time.

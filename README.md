@@ -62,7 +62,9 @@ Try “How many runs did Suryakumar Yadav score in the first innings, and how ma
 
 Automatic generation remains off. The local defaults are 4,000 ms for commentary, 6,000 ms for Ask and 8,000 ms for a recap. Each timeout accepts whole milliseconds from 1,000 to 8,000. A malformed value blocks that task before spending. Run `npm.cmd run ai:status` to check the effective runtime values and the current database day without calling a model.
 
-Two owner-run Ask checks reached the former four-second limit before any HTTP status was captured. The cause remains unknown. A [single-task diagnostic](docs/review.md#optional-live-provider-check) can wait up to 15 seconds without changing the application. It can spend a real reservation even with automatic generation disabled.
+After two owner-run Ask checks reached the former four-second limit, a later check received HTTP 200 in 1,088 ms but failed operation validation. The revised classifier still needs a [single-task check](docs/review.md#optional-live-provider-check) at the ordinary six-second limit. This spends a real reservation on admission even with automatic generation disabled.
+
+When the server independently recognizes the whole question, a rejected interpretation still permits a verified **Scorebook** answer. Only an exact match earns the provider label. Ambiguous and unsupported questions stop before inference. The smoke command tests the model itself and fails on disagreement.
 
 ## Verification
 

@@ -221,3 +221,13 @@ Codex checked the official model schemas, followed the request through the CLI a
 The production build, 204 Vitest cases, 27 Chromium cases, burst and fault workload passed locally. Validation used synthetic HTTP replies, virtual time and isolated local database and Redis resources. The two December 28 Ask reservations remained stored across UTC rollover. No live smoke, quota increase, counter reset, model change, automatic activation, push or deployment was performed by Codex. Current provider behaviour still requires separate human review.
 
 After the worker reservation change, Codex reran the two-gateway workload with fixtures. All 10,000 scores applied and 40 of 40 Ask answers checked out. Codex recomputed timing percentiles from callback timestamps. Both new reports remain local alongside the three unchanged earlier reports.
+
+## Phase 1B · Ask semantic reliability · 29 December 2026
+
+Dishant reported one genuine Gemma Ask response at the 15,000 ms diagnostic setting. HTTP 200 arrived with final text, finish reason `stop` and 156 total tokens. Elapsed time was 1,088 ms, including 32.06 ms admission, 1,046.14 ms to headers, 2.37 ms reading the body and 1.71 ms validating. Neither deadline nor rate limit fired. The validator rejected `wrong_operation`. The expected operation was `leader` in innings 1. The original diagnostics cannot identify the returned operation or innings.
+
+Codex reviewed the public Gemma schema, added local comparison fields for well-formed disagreements, separated the Ask prompt version, supplied all operation definitions and both simulated rosters, and set temperature zero and a fixed seed for Ask. The server computes supported answers from the pinned scorebook when the proposed plan fails. The smoke command still fails on disagreement. Offline tests use synthetic replies through the production adapter. A test for missing evidence now uses an isolated view because database integrity checks blocked the first two fixture setups.
+
+Codex reviewed five untracked fixture reports referenced in PERFORMANCE.md. They include a failed partial run and four passes. They predate the classifier change and cannot establish live interpretation quality.
+
+The final offline run passed 71 focused tests, 208 tests in the full Vitest suite and 27 Chromium tests. TypeScript, production build and formatting of changed TypeScript files passed. The local UTC ledger still showed one Ask attempt used and three left. Commentary, summary and moderation had eight, two and one hundred left respectively. Automatic generation remained disabled. Codex made no live inference calls, configuration changes to Render, limit increases, counter resets, pushes or deployments.
