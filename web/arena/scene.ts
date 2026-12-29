@@ -38,8 +38,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   const from = new T.Vector3(),
     to = new T.Vector3();
   scene.add(ball, shadow, tracer);
-  let quality = 1;
-  function draw(event: Ball, time: number, view: Camera) {
+  function draw(event: Ball, time: number, view: Camera, quality = 1) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
@@ -119,9 +118,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       }
     tracer.instanceMatrix.needsUpdate = true;
     if (tracer.instanceColor) tracer.instanceColor.needsUpdate = true;
-    const started = performance.now();
     renderer.render(scene, camera);
-    if (time > 0 && performance.now() - started > 48) quality = 0.75;
   }
   return {
     draw,

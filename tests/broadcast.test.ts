@@ -59,3 +59,13 @@ test('slow frames and late joins use the same ball time across different monoton
   expect(clockSample(100, 1700, at)).toBeUndefined();
   expect(clockSample(100, 110, NaN)).toBeUndefined();
 });
+import { Adaptive } from '../web/arena/quality';
+
+test('sustained pressure reduces resolution and recovery requires stable frames', () => {
+  const quality = new Adaptive();
+  for (let i = 0; i < 12; i++) quality.sample(50);
+  expect(quality.level).toBe(2);
+  for (let i = 0; i < 119; i++) quality.sample(17);
+  expect(quality.level).toBe(2);
+  expect(quality.sample(17)).toBe(0.8);
+});

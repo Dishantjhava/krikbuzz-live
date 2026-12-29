@@ -37,3 +37,14 @@ Budget replicas times PG_POOL_MAX (default 10), plus migration/operator headroom
 Three replicas at PG_POOL_MAX=6 use up to 18 application connections.
 Production pool acquisition times out at 5 seconds and statements at 30 seconds.
 Check large upgrades separately for this deadline.
+
+## Stadium
+
+The gateway extrapolates database time for 30 seconds. Browsers refresh at
+60–75 seconds and on visibility recovery. Live position uses monotonic time
+plus midpoint offset minus the recorded timestamp and 500 ms buffer. A frame
+skip therefore costs visual detail without accumulating clock drift.
+The browser test compares calculated starts, not physical scanout.
+Auto steps down after six intervals over 38 ms and up after 120 below 24 ms.
+Low targets 30 fps at 60% linear resolution. Inspect data-frame-ms and
+data-scale on .viewer locally. Hidden tabs and offscreen panels stop drawing.

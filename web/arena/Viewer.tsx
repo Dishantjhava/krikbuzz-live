@@ -15,6 +15,7 @@ import type { Camera, createScene } from './scene';
 import { useBroadcast } from './useBroadcast';
 import { liveSeconds } from './timeline';
 import { duration } from './motion';
+import { Adaptive, scales, type Quality } from './quality';
 
 export function describe(b: Ball) {
   const names = {
@@ -49,6 +50,9 @@ export function Viewer({
     canvas = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<Engine>();
   const [failed, fail] = useState(false);
+  const [quality, setQuality] = useState<Quality>('Auto');
+  const [awake, setAwake] = useState(!document.hidden);
+  const [adaptive] = useState(() => new Adaptive());
   const [view, setView] = useState<Camera>('Broadcast');
   const [paused, pause] = useState(
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -74,7 +78,14 @@ export function Viewer({
     const el = canvas.current!;
     let disposed = false,
       instance: Engine | undefined;
-    const loss = () => fail(true);
+    const loss = (event?: Event) => {
+      event?.preventDefault();
+      fail(true);
+    };
+    const restored = () => fail(false);
+    const visibility = () => setAwake(!document.hidden);
+    document.addEventListener('visibilitychange', visibility);
+    el.addEventListener('webglcontextrestored', restored);
     el.addEventListener('webglcontextlost', loss);
     const io = new IntersectionObserver((entries) => show(!!entries.at(-1)?.isIntersecting));
     io.observe(panel.current!);
@@ -97,6 +108,8 @@ export function Viewer({
       ro.disconnect();
       document.removeEventListener('fullscreenchange', change);
       el.removeEventListener('webglcontextlost', loss);
+      el.removeEventListener('webglcontextrestored', restored);
+      document.removeEventListener('visibilitychange', visibility);
       instance?.dispose();
     };
   }, []);
@@ -105,12 +118,13 @@ export function Viewer({
     finish(false);
   }, [ball?.seq, pin]);
   useEffect(() => {
-    if (!ball || !engine || !visible || failed) return;
+    if (!ball || !engine || !visible || failed || !awake) return;
     const at = Date.parse(ball.at);
     let frame = 0,
       previous = performance.now();
     function render(now: number) {
-      if (frame && now - previous < 1000 / 45) {
+      const elapsed = now - previous;
+      if (frame && elapsed < 1000 / (quality === 'Low' ? 30 : 60) - 1) {
         frame = requestAnimationFrame(render);
         return;
       }
@@ -123,7 +137,12 @@ export function Viewer({
         );
       previous = now;
       try {
-        engine!.draw(ball!, playhead.current, view);
+        const scale = quality === 'Auto' ? adaptive.sample(frame ? elapsed : 30) : scales[quality];
+        engine!.draw(ball!, playhead.current, view, scale);
+        if (frame && panel.current) {
+          panel.current.dataset.frameMs = elapsed.toFixed(1);
+          panel.current.dataset.scale = String(scale);
+        }
       } catch {
         fail(true);
         return;
@@ -135,7 +154,7 @@ export function Viewer({
     }
     render(previous);
     return () => cancelAnimationFrame(frame);
-  }, [engine, ball, pin, paused, view, resize, visible, failed, offset]);
+  }, [engine, ball, pin, paused, view, resize, visible, failed, offset, awake, quality, adaptive]);
   function replay() {
     if (!ball) return;
     onPin({ ball });
@@ -165,6 +184,11 @@ export function Viewer({
           <span>
             <Box size={15} />
             {reviewing ? '3D replay' : '3D stadium'}
+            <select aria-label="Render quality" value={quality}
+              style={{ pointerEvents: 'auto', background: '#102332', color: 'white', border: 0 }}
+              onChange={e => setQuality(e.target.value as Quality)}>
+              {['Auto', 'Low', 'Medium', 'High'].map(q => <option key={q}>{q}</option>)}
+            </select>
           </span>
           {ball && (
             <strong>
