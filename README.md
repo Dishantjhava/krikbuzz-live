@@ -12,6 +12,12 @@ This checkout includes local improvements since the submission tag at `6cda502`.
 
 Every ball is stored in PostgreSQL and pushed to viewers over WebSockets. A viewer who disconnects receives the missed balls, in order, on reconnect. Built for the India AI Open 2026 (Full Stack).
 
+## Stadium view
+
+Open **Match centre** to follow the latest delivery in 3D. Pick an over in **Runs per over**, then select a ball for a replay. **Go live** returns to the newest ball. The scoreboard continues updating throughout. The camera menu offers Broadcast, Side on and Aerial views. Pause or scrub to inspect a particular moment.
+
+The simulation uses generic players and illustrative paths. The feed provides outcomes and scores, with no tracking coordinates or dismissal method. All charts use scorebook data. [Stadium review guide](docs/stadium.md)
+
 ## Features
 
 - **Live scoring:** scoreboard, both innings, filtered ball-by-ball history and innings highlights

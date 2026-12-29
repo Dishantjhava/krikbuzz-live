@@ -1451,3 +1451,34 @@ withMatch(
     expect(calls).toBe(2);
   },
 );
+
+withMatch('replaying a backfilled ball keeps the scoreboard live', async ({ page, url, demo }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(url);
+  const arena = page.locator('.viewer');
+  const chart = page.getByRole('region', { name: 'Over analysis' });
+  await expect(chart.locator('.histogram button')).toHaveCount(10);
+  await chart.getByRole('button', { name: /Over 1, 8 runs, 1 wicket/ }).click();
+  await chart.getByRole('button', { name: 'Replay delivery 1 · Four' }).click();
+  await expect(arena).toContainText('Four');
+  await demo.play(6);
+  await expect(page.locator('.total')).toContainText('63/1');
+  await expect(arena).toContainText('Four');
+  await arena.getByRole('button', { name: 'Go live' }).click();
+  await expect(arena).toContainText('Six');
+  await expect(page.locator('.ring strong')).toHaveText('63');
+  await page.getByRole('button', { name: /Fours.*4.*6%/ }).focus();
+  await expect(page.locator('.ring strong')).toHaveText('6%');
+});
+
+withMatch('match centre still updates if the stadium cannot load', async ({ page, demo }) => {
+  await page.route(/\/assets\/scene-[^/]+\.js$/, (route) => route.abort());
+  await page.goto(demo.url);
+  await expect(page.locator('.viewer')).toContainText('3D unavailable');
+  await demo.play(4);
+  await expect(page.locator('.total')).toContainText('61/1');
+  await expect(page.locator('.ring strong')).toHaveText('61');
+  await expect(page.locator('.viewer')).toContainText('Four');
+  await page.getByRole('link', { name: 'Scorecard', exact: true }).click();
+  await expect(page.locator('.full .stats table').first().locator('tbody tr')).toHaveCount(11);
+});
