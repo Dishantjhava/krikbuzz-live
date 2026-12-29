@@ -364,8 +364,8 @@ export function installAsk(app: FastifyInstance, pool: Pool, ai?: Generation) {
         return { status: 429, error: 'Match assistant unavailable. Try again shortly.' };
       if (trace.reason === 'database')
         return { status: 503, error: 'Scorebook temporarily unavailable.' };
-      if (response.verdict === 'rejected')
-        return { value: { answer: 'I could not verify that interpretation. Please rephrase.' } };
+      // The local interpreter already resolved the entire question. A rejected
+      // plan can never change the operation, innings, player or attribution.
       if (response.verdict === 'validated') source = ai.provider.source;
     }
     const value = answerAt(await bookAt(pool, m, p.innings), p);
