@@ -50,18 +50,21 @@ export async function after(pool: Pool, id: string, since: number) {
 }
 
 export function startSimulator(pool: Pool, onError: (error: unknown) => void) {
+  let failures = 0;
   let stopped = false;
   let timer: NodeJS.Timeout;
   async function check() {
     try {
       await advance(pool);
+      failures = 0;
     } catch (error) {
+      failures = Math.min(failures + 1, 5);
       onError(error);
     } finally {
       if (!stopped)
         timer = setTimeout(() => {
           active = check();
-        }, 150);
+        }, failures ? 150 * 2 ** failures + Math.floor(Math.random() * 150) : 150);
     }
   }
   let active = check();

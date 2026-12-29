@@ -1,4 +1,30 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
+import { startSimulator } from '../server/matches.ts';
+
+it('backs off during database loss, resumes normal polling and drains', async () => {
+  vi.useFakeTimers();
+  const connect = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValue({
+    query: async () => ({ rows: [] }),
+    release() {},
+  });
+  const errors = vi.fn();
+  const stop = startSimulator({ connect } as never, errors);
+  try {
+    await vi.advanceTimersByTimeAsync(299);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(errors).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(connect).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(connect).toHaveBeenCalledTimes(3);
+    await stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(connect).toHaveBeenCalledTimes(3);
+  } finally {
+    await stop();
+    vi.useRealTimers();
+  }
+});
 import { testDatabase } from './db.ts';
 import { advance, snapshots, after } from '../server/matches.ts';
 import { migrate } from '../server/database.ts';
