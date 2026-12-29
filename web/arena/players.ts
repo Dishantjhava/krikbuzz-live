@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { Ball } from '../../shared/cricket';
-import { release, contact, duration, clamp, ease, shot, type Point } from './motion';
+import { release, duration, clamp, ease, shot, type Point } from './motion';
 
 const white = 0xfaffff,
   navy = 0x0b2246,
@@ -54,7 +54,7 @@ export function players(scene: T.Scene) {
   return function pose(ball: Ball, t: number) {
     batches.forEach((b) => b.start());
     const path = shot(ball),
-      after = t - contact,
+      after = t - path.impact,
       hit = ease(after / 0.25);
     let hand: Point = [0, 0, 0];
     function man(role: Role, x: number, z: number, yaw: number, run = 0, pickup = 0) {
@@ -76,7 +76,7 @@ export function players(scene: T.Scene) {
         role === 'keeper'
           ? 0.38
           : role === 'field'
-            ? 0.16 * (1 - run) + pickup * 0.55
+            ? 0.16 * (1 - run) + (path.caught ? 0 : pickup * 0.55)
             : strike
               ? 0.11
               : 0;
@@ -132,8 +132,10 @@ export function players(scene: T.Scene) {
       // The wrists and blade share a pivot. The blade sweeps through the ball at impact.
       const swing = strike ? ease((after + 0.22) / 0.44) : 0;
       const ready = strike ? ease((t - 0.4) / 0.54) : 0;
-      const swingAngle = (swing - 0.5) * (path.struck ? 3.8 : 2) * ready;
-      const hx = 0.49 - 0.33 * hit,
+      const swingAngle = path.struck
+        ? (swing - 0.5) * (ball.outcome === 0 ? 0.8 : 3.8) * ready
+        : -0.7 * ready;
+      const hx = (strike && path.struck ? path.line + 0.17 : 0.47) - 0.27 * hit,
         hy = hip + 0.08 + 0.2 * ready + 0.28 * hit,
         hz = 0.32 + 0.12 * ready;
       for (const side of [-1, 1]) {
@@ -163,8 +165,16 @@ export function players(scene: T.Scene) {
         } else if (role === 'keeper') {
           wrist = p(side * (0.34 - 0.22 * hit), 0.59, lean + 0.56);
         }
+        if (role === 'field' && path.caught && pickup > 0) {
+          wrist = p(side * 0.065, 1 + pickup * 0.42, lean + 0.36);
+          elbow = p(side * 0.2, shoulder - 0.16, lean + 0.2);
+        }
+        if (role === 'keeper' && path.method === 'Stumped' && after >= 0.15) {
+          const [bx, by, bz] = path.at(t);
+          wrist = [bx + side * 0.068, by, bz];
+        }
         if (bowl && side === 1) hand = wrist;
-        if (pickup > 0) {
+        if (pickup > 0 && !path.caught) {
           wrist = p(side * 0.09, 0.98 - 0.86 * pickup, lean + 0.27);
           elbow = p(side * 0.19, shoulder - 0.36, lean + 0.12);
         }
@@ -186,9 +196,9 @@ export function players(scene: T.Scene) {
       if (bat) {
         const blade = (r: number) =>
           p(
-            hx - r * Math.sin(swingAngle) * 0.85,
+            hx + r * Math.sin(swingAngle) * Math.sin(path.angle),
             hy - r * Math.cos(swingAngle),
-            hz + r * Math.sin(swingAngle) * 0.527,
+            hz + r * Math.sin(swingAngle) * Math.cos(path.angle),
           );
         rod(blade(-0.13), blade(0.27), 0.032, trim);
         block.piece(blade(0.22), blade(0.933), 0.075, 0xffdea3, 0.045);
@@ -202,20 +212,24 @@ export function players(scene: T.Scene) {
       Math.PI,
       1 - ease((t - release) / 0.45),
     );
-    man('striker', -0.17, -8.94, 0);
+    const advancing = path.method === 'Stumped' ? ease((t - path.impact + 0.35) / 0.35) : 0;
+    man('striker', -0.17, -8.94 + 0.8 * advancing, 0);
     man('partner', 4.1, 9, -Math.PI + 0.25);
-    man('keeper', ball.outcome === 'Wd' ? 1.55 * hit : 0, -13.72, 0);
+    if (path.method === 'Stumped') {
+      const reach = ease((after - 0.15) / 0.34);
+      man('keeper', path.line * (1 - reach), -11.68 + 0.76 * reach, 0);
+    } else man('keeper', path.struck ? 0 : path.line * ease(after / 0.21), -13.83, 0);
     const end = path.at(duration);
     // Nine outfielders. The nearest one chases a running shot to its pickup.
     const chase = typeof ball.outcome === 'number' && ball.runs > 0 && ball.runs <= 3;
     for (let j = 0; j < 9; j++) {
       const a = path.angle + (2 * Math.PI * j) / 9;
       const r = j % 2 ? 26 : 43;
-      const u = clamp(after / 0.97);
-      if (j === 0 && chase)
+      const u = clamp(after / ((duration - path.impact) * 0.84));
+      if (j === 0 && (chase || path.caught))
         man(
           'field',
-          end[0] + 0.86 + 6 * (1 - u),
+          end[0] + (path.caught ? 0.5 : 0.86) + 6 * (1 - u),
           end[2],
           -Math.PI / 2,
           1 - ease((u - 0.8) * 5),
@@ -231,7 +245,7 @@ export function players(scene: T.Scene) {
         );
     }
     for (const z of [-10.06, 10.06]) {
-      const falls = z < 0 && ball.outcome === 'W' ? ease((after - 0.22) / 0.27) : 0;
+      const falls = z < 0 ? ease((t - path.brokenAt) / 0.27) : 0;
       for (const dx of [-0.11, 0, 0.11])
         rod([dx, 0.02, z], [dx, 0.74, z], 0.023, falls ? 0xfc334c : 0x167ef4);
       for (const side of [-1, 1]) {

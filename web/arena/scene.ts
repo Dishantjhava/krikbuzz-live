@@ -2,7 +2,7 @@ import * as T from 'three';
 import type { Ball } from '../../shared/cricket';
 import { ground } from './ground';
 import { players } from './players';
-import { contact, duration, ease, release, shot } from './motion';
+import { duration, ease, release, shot } from './motion';
 
 export type Camera = 'Broadcast' | 'Side on' | 'Aerial';
 export function createScene(canvas: HTMLCanvasElement) {
@@ -49,14 +49,16 @@ export function createScene(canvas: HTMLCanvasElement) {
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
     const path = shot(event);
     const [x, y, z] = pose(event, time);
-    const cut = view === 'Broadcast' && path.struck && event.runs > 0 && time > contact + 0.13;
+    const contact = path.impact;
+    const followShot = path.caught || (path.struck && event.runs > 0);
+    const cut = view === 'Broadcast' && followShot && time > contact + 0.12;
     const end = path.at(duration);
     camera.aspect = w / h;
     if (view === 'Aerial') {
       camera.position.set(end[0] * 0.35, viewHeight(), 40);
       camera.lookAt(end[0] * 0.41, 0, end[2] * 0.4 - 5);
       camera.fov = 45;
-    } else if (view === 'Side on' && time > contact && path.struck && event.runs > 0) {
+    } else if (view === 'Side on' && time > contact && followShot) {
       camera.position.set(29 + x, 5, z + 10);
       camera.lookAt(x, y + 1, z);
       camera.fov = 28;
@@ -66,7 +68,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       camera.fov = Math.max(27, 54 / camera.aspect);
     } else if (cut) {
       // Track across the flight so a lofted shot reads as an arc.
-      const u = ease((time - contact) / 1.2);
+      const u = ease((time - contact) / (duration - contact));
       const sx = Math.sin(path.angle),
         sz = Math.cos(path.angle);
       const reach = event.runs >= 4 ? 36 : 19;
@@ -75,6 +77,10 @@ export function createScene(canvas: HTMLCanvasElement) {
       const lead = event.runs >= 4 ? 0.88 : 0.96;
       camera.lookAt(x * lead, y * 0.68 + 2, (z + 8.5) * lead - 8.5);
       camera.fov = event.runs >= 4 ? 37 : 26;
+    } else if (path.method && !path.caught && time > contact - 0.15) {
+      camera.position.set(5.3, 1.85, -5.8);
+      camera.lookAt(0, 0.86, -9.72);
+      camera.fov = 32;
     } else {
       camera.position.set(5.65, 3.26, 26.65);
       camera.lookAt(-0.35, 1.91, 2.2);
