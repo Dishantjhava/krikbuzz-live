@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Box,
+  Camera as CameraIcon,
+  ChevronDown,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  RotateCcw,
+} from 'lucide-react';
+import type { Ball } from '../../shared/cricket';
+import type { Camera, createScene } from './scene';
+import { duration } from './motion';
+
+export function describe(b: Ball) {
+  const names = {
+    W: 'Wicket',
+    Wd: 'Wide',
+    Nb: 'No ball',
+    B: 'Bye',
+    0: 'Dot ball',
+    1: 'Single',
+    2: 'Two runs',
+    3: 'Three runs',
+    4: 'Four',
+    6: 'Six',
+  };
+  return names[b.outcome];
+}
+export type Selection = { ball: Ball };
+type Engine = ReturnType<typeof createScene>;
+
+export function Viewer({
+  latest,
+  pin,
+  onPin,
+}: {
+  latest?: Ball;
+  pin?: Selection;
+  onPin: (selection?: Selection) => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null),
+    canvas = useRef<HTMLCanvasElement>(null);
+  const [engine, setEngine] = useState<Engine>();
+  const [failed, fail] = useState(false);
+  const [view, setView] = useState<Camera>('Broadcast');
+  const [paused, pause] = useState(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const [expanded, expand] = useState(false);
+  const [visible, show] = useState(true);
+  const [done, finish] = useState(false);
+  const [resize, redraw] = useState(0);
+  const playhead = useRef(0),
+    progress = useRef<HTMLInputElement>(null);
+  const [held, hold] = useState<Ball>();
+  const ball = pin?.ball ?? held ?? latest;
+  const reviewing = !!pin || !!held;
+  useEffect(() => {
+    if (pin) {
+      hold(undefined);
+      pause(false);
+    }
+  }, [pin]);
+  useEffect(() => {
+    const el = canvas.current!;
+    let disposed = false,
+      instance: Engine | undefined;
+    const loss = () => fail(true);
+    el.addEventListener('webglcontextlost', loss);
+    const io = new IntersectionObserver((entries) => show(!!entries.at(-1)?.isIntersecting));
+    io.observe(panel.current!);
+    const ro = new ResizeObserver(() => redraw((n) => n + 1));
+    ro.observe(el);
+    const change = () => expand(document.fullscreenElement === panel.current);
+    document.addEventListener('fullscreenchange', change);
+    import('./scene')
+      .then(({ createScene }) => {
+        if (disposed) return;
+        instance = createScene(el);
+        setEngine(instance);
+      })
+      .catch(() => {
+        if (!disposed) loss();
+      });
+    return () => {
+      disposed = true;
+      io.disconnect();
+      ro.disconnect();
+      document.removeEventListener('fullscreenchange', change);
+      el.removeEventListener('webglcontextlost', loss);
+      instance?.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    playhead.current = 0;
+    finish(false);
+  }, [ball?.seq, pin]);
+  useEffect(() => {
+    if (!ball || !engine || !visible || failed) return;
+    let frame = 0,
+      previous = performance.now();
+    function render(now: number) {
+      if (frame && now - previous < 1000 / 45) {
+        frame = requestAnimationFrame(render);
+        return;
+      }
+      if (!paused)
+        playhead.current = Math.min(
+          duration,
+          playhead.current + Math.max(0, Math.min(300, now - previous)) / 1000,
+        );
+      previous = now;
+      try {
+        engine!.draw(ball!, playhead.current, view);
+      } catch {
+        fail(true);
+        return;
+      }
+      if (progress.current) progress.current.value = String(playhead.current);
+      if (playhead.current >= duration) finish(true);
+      else if (!paused) frame = requestAnimationFrame(render);
+    }
+    render(previous);
+    return () => cancelAnimationFrame(frame);
+  }, [engine, ball, pin, paused, view, resize, visible, failed]);
+  function replay() {
+    if (!ball) return;
+    onPin({ ball });
+    pause(false);
+  }
+  function toggle() {
+    if (done) {
+      replay();
+      return;
+    }
+    if (!paused && !pin) hold(ball);
+    pause(!paused);
+  }
+  const label = done ? 'Replay animation' : paused ? 'Play animation' : 'Pause animation';
+  return (
+    <div className="viewer" ref={panel} role="group" aria-label="Illustrative cricket replay">
+      <canvas ref={canvas} aria-hidden="true" hidden={!ball || !engine || failed} />
+      <div className="caption">
+        <span>
+          <Box size={15} />
+          {reviewing ? '3D replay' : '3D simulation'}
+        </span>
+        {ball && (
+          <strong>
+            <span>
+              {ball.innings === 1 ? 'IND' : 'AUS'} · {ball.over - 1}.{ball.position}
+            </span>{' '}
+            {describe(ball)}
+          </strong>
+        )}
+      </div>
+      {(!ball || failed || !engine) && (
+        <div className="cover">
+          {!ball
+            ? 'Waiting for the first delivery'
+            : failed
+              ? '3D unavailable · Scoreboard active'
+              : 'Loading the stadium…'}
+        </div>
+      )}
+      <div className="controls">
+        {ball && engine && !failed && (
+          <>
+            <button aria-label={label} title={label} onClick={toggle}>
+              {done ? (
+                <RotateCcw />
+              ) : paused ? (
+                <Play fill="currentColor" />
+              ) : (
+                <Pause fill="currentColor" />
+              )}
+            </button>
+            {!done && (
+              <button title="Replay this ball" aria-label="Replay this ball" onClick={replay}>
+                <RotateCcw />
+              </button>
+            )}
+            <input
+              ref={progress}
+              aria-label="Animation position"
+              min="0"
+              max={duration}
+              step=".01"
+              type="range"
+              defaultValue={0}
+              onInput={(e) => {
+                if (!pin) hold(ball);
+                playhead.current = e.currentTarget.valueAsNumber;
+                pause(true);
+                finish(false);
+                redraw((n) => n + 1);
+              }}
+            />
+            <label className="cam">
+              <CameraIcon />
+              <span>{view}</span>
+              <ChevronDown />
+              <select
+                aria-label="Camera angle"
+                value={view}
+                onChange={(e) => setView(e.target.value as Camera)}
+              >
+                <option>Broadcast</option>
+                <option>Side on</option>
+                <option>Aerial</option>
+              </select>
+            </label>
+            {document.fullscreenEnabled && (
+              <button
+                aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'}
+                onClick={() =>
+                  expanded ? document.exitFullscreen() : panel.current?.requestFullscreen()
+                }
+              >
+                {expanded ? <Minimize /> : <Maximize />}
+              </button>
+            )}
+          </>
+        )}
+        {reviewing && (
+          <button
+            className="resume"
+            onClick={() => {
+              hold(undefined);
+              onPin();
+              pause(false);
+            }}
+          >
+            Go live
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

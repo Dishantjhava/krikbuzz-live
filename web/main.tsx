@@ -14,6 +14,8 @@ import '@fontsource/barlow-condensed/latin-600.css';
 import './styles.css';
 import './predictions.css';
 import './chat.css';
+import { Arena } from './arena/Arena';
+import './arena/arena.css';
 
 function Share() {
   const [message, setMessage] = useState('');
@@ -110,7 +112,17 @@ function App() {
       <main className="wrap">
         {match ? (
           <>
-            <Hero match={match} status={status} recovered={recovered} retry={retry} />
+            {page === 'live' ? (
+              <Arena
+                key={match.round}
+                match={match}
+                status={status}
+                recovered={recovered}
+                retry={retry}
+              />
+            ) : (
+              <Hero match={match} status={status} recovered={recovered} retry={retry} />
+            )}
             {page === 'live' && missed.length > 0 && <Away key={missed[0]!.seq} balls={missed} />}
             {page === 'live' && <Story match={match} />}
             {page === 'chat' && innings ? (
