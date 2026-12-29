@@ -1,3 +1,27 @@
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: 'export WS_ALLOWED_ORIGINS="https://$RENDER_EXTERNAL_HOSTNAME" && npm start'
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NPM_CONFIG_PRODUCTION
+        value: 'false'
+      - key: HOST
+        value: '0.0.0.0'
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: krikbuzz-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
           type: keyvalue
           name: krikbuzz-redis
           property: connectionString
