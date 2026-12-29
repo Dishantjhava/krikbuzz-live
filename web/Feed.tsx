@@ -139,6 +139,12 @@ export function Feed({ match, openAll }: { match: Snapshot; openAll?: () => void
               </strong>
               <div className={'text-' + b.outcome}>
                 {lines.get(b.seq)?.line ?? outcomeText(b)}{' '}
+                {b.tracking && (
+                  <small className="line-origin">
+                    {b.tracking.speedKph} km/h ·{' '}
+                    {b.tracking.dismissal ? b.tracking.dismissal + ' · ' : ''}
+                  </small>
+                )}
                 <small className="line-origin">{lines.get(b.seq)?.source ?? 'Scorebook'}</small>
               </div>
             </div>

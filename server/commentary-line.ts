@@ -1,6 +1,6 @@
 import type { Ball, Outcome } from '../shared/cricket.ts';
 
-// Only complete clauses are licensed. In particular a wicket has no dismissal method.
+// Only complete clauses are licensed. Leave tracking details to the event display.
 const clauses: Record<Outcome, string[]> = {
   0: [
     'Dot ball',

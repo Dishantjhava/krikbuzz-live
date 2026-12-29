@@ -1,3 +1,4 @@
+import type { Dismissal, Tracking } from './tracking';
 export const teams = {
   IND: {
     name: 'India',
@@ -42,6 +43,7 @@ export type Bat = {
   fours: number;
   sixes: number;
   outBy: string | null;
+  dismissal?: Dismissal;
 };
 export type Bowl = { name: string; runs: number; legal: number; wickets: number };
 export type Innings = {
@@ -66,6 +68,7 @@ export type Match = {
 export type Outcome = 0 | 1 | 2 | 3 | 4 | 6 | 'W' | 'Wd' | 'Nb' | 'B';
 export type Ball = {
   type: 'ball';
+  tracking?: Tracking;
   seq: number;
   round: number;
   innings: number;

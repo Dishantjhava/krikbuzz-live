@@ -1,3 +1,4 @@
+import { tracking } from './tracking.ts';
 import {
   current,
   chaseTarget,
@@ -40,7 +41,12 @@ export function newMatch(): Match {
   return { id: 'demo', round: 1, firstSeq: 1, seq: 0, innings: [open('IND')] };
 }
 
-export function deliver(previous: Match, proposed: Outcome, at: string) {
+export function deliver(
+  previous: Match,
+  proposed: Outcome,
+  at: string,
+  format: 'v1' | 'legacy' = 'v1',
+) {
   const match = structuredClone(previous);
   if (finished(current(match), chaseTarget(match))) {
     if (match.innings.length === 1) match.innings.push(open('AUS'));
@@ -58,6 +64,7 @@ export function deliver(previous: Match, proposed: Outcome, at: string) {
   const batter = i.batting[i.striker]!;
   const bowler = i.bowling[(over - 1) % i.bowling.length]!;
   const outcome = i.freeHit && proposed === 'W' ? 0 : proposed;
+  const data = format === 'v1' ? tracking(match.seq + 1, bowler.name, outcome) : undefined;
   const legal = outcome !== 'Wd' && outcome !== 'Nb';
   const batRuns = typeof outcome === 'number' ? outcome : 0;
   const extras = legal && outcome !== 'B' ? 0 : 1;
@@ -78,6 +85,7 @@ export function deliver(previous: Match, proposed: Outcome, at: string) {
   if (outcome === 'Nb') i.freeHit = true;
   if (outcome === 'W') {
     batter.outBy = bowler.name;
+    if (data?.dismissal) batter.dismissal = data.dismissal;
     i.wickets++;
     bowler.wickets++;
     if (i.wickets < 10) i.striker = i.wickets + 1;
@@ -89,6 +97,7 @@ export function deliver(previous: Match, proposed: Outcome, at: string) {
   match.seq++;
   const ball: Ball = {
     type: 'ball',
+    ...(data ? { tracking: data } : {}),
     seq: match.seq,
     round: match.round,
     innings: match.innings.length,

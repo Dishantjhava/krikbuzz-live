@@ -32,9 +32,26 @@ export function applyBall(previous: Snapshot, event: Ball & { matchId: string })
     throw Error('Invalid delivery');
   // Clone only the score state in the shared engine. Never deep-copy recent history.
   const { recent, ...score } = previous;
-  const { match, ball } = deliver(score, event.outcome, event.at);
+  const { match, ball } = deliver(
+    score,
+    event.outcome,
+    event.at,
+    event.tracking === undefined ? 'legacy' : 'v1',
+  );
+  // JSONB can reorder fields. Check the recorded values independently of key order.
+  if (ball.tracking) {
+    const expected = ball.tracking,
+      actual = event.tracking;
+    if (
+      !actual ||
+      Object.keys(actual).length !== Object.keys(expected).length ||
+      (Object.keys(expected) as (keyof typeof expected)[]).some((k) => actual[k] !== expected[k])
+    )
+      throw Error('Recorded tracking mismatch');
+    ball.tracking = actual;
+  }
   for (const key of Object.keys(ball) as (keyof Ball)[]) {
-    if (event[key] !== ball[key]) throw Error('Recorded score mismatch');
+    if (key !== 'tracking' && event[key] !== ball[key]) throw Error('Recorded score mismatch');
   }
   return {
     ...match,

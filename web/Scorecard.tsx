@@ -44,7 +44,13 @@ function Stats({ i, lastBowler }: { i: Innings; lastBowler?: string }) {
                   {b.name}
                   {idx === i.striker && i.wickets < 10 && <Bat />}
                   {!short && (
-                    <small>{b.outBy ? 'b ' + b.outBy : waiting ? 'Yet to bat' : 'Not out'}</small>
+                    <small>
+                      {b.outBy
+                        ? (b.dismissal ? b.dismissal + ' · ' : 'b ') + b.outBy
+                        : waiting
+                          ? 'Yet to bat'
+                          : 'Not out'}
+                    </small>
                   )}
                 </th>
                 <td>

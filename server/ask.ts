@@ -81,7 +81,8 @@ export function interpret(question: string, current: number, order: Team[]): Pla
     .replace(/\s+/gu, ' ')
     .replace(/’/g, "'")
     .trim();
-  if (/speed|fastest|km\/h/.test(q)) return 'The simulator does not measure ball speed.';
+  if (/speed|fastest|km\/h/.test(q))
+    return 'The simulator does not measure real ball speed. Select a delivery in Match centre to see its simulated speed when available.';
   if (/^(?:runs in (?:the )?)?last over$/.test(q)) return 'Do you mean the last completed over?';
   const wickets = wicketPlan(q, current, order);
   if (wickets) return wickets;

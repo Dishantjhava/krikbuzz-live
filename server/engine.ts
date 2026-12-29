@@ -1,7 +1,7 @@
 import type { Outcome } from '../shared/cricket.ts';
 export { deliver, newMatch } from '../shared/scoring.ts';
 
-// A small set of physically consistent outcomes. All wickets are bowled.
+// A small set of physically consistent outcomes. Each supported dismissal credits the bowler.
 // A wide or no-ball here is a single penalty with no additional runs.
 const outcomes: Outcome[] = [
   ...Array<0>(7).fill(0),
