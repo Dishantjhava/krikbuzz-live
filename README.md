@@ -16,7 +16,7 @@ Every ball is stored in PostgreSQL and pushed to viewers over WebSockets. A view
 
 Open **Match centre** to follow the latest delivery in 3D. Pick an over in **Runs per over**, then select a ball for a replay. **Go live** returns to the newest ball. The scoreboard continues updating throughout. The camera menu offers Broadcast, Side on and Aerial views. Pause or scrub to inspect a particular moment.
 
-The simulation uses generic players and illustrative paths. The feed provides outcomes and scores, with no tracking coordinates or dismissal method. All charts use scorebook data. [Stadium review guide](docs/stadium.md)
+The scoreboard spans the page above the replay. In **Delivery analysis**, choose **Shot** for direction and distance or **Pitch** for the bounce point. Speeds, paths and dismissals come from the simulated delivery. Older balls without tracking retain their original scores and an illustrative replay. [Stadium review guide](docs/stadium.md)
 
 ## Features
 

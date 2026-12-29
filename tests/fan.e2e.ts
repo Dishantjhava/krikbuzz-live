@@ -214,7 +214,7 @@ withMatch(
     await page.getByLabel('Filter deliveries').selectOption('Wickets');
     await expect(page.locator('.feed li')).toHaveCount(1);
     await expect(page.locator('.feed li')).toContainText('OUT! Wicket');
-    await expect(page.locator('.feed li')).not.toContainText(/Bowled|Caught/i);
+    await expect(page.locator('.feed li')).toContainText(/km\/h · (Bowled|Caught|LBW|Stumped)/);
     await context.setOffline(true);
     await expect(page.locator('.badge')).toHaveText('Offline');
     await expect(page.locator('.total')).toContainText('57/1');
@@ -1461,9 +1461,17 @@ withMatch('replaying a backfilled ball keeps the scoreboard live', async ({ page
   await chart.getByRole('button', { name: /Over 1, 8 runs, 1 wicket/ }).click();
   await chart.getByRole('button', { name: 'Replay delivery 1 · Four' }).click();
   await expect(arena).toContainText('Four');
+  await expect(page.locator('.hero .viewer')).toHaveCount(0);
+  const analysis = page.getByRole('region', { name: 'Delivery analysis' });
+  await expect(analysis).toContainText('km/h');
+  await analysis.getByRole('button', { name: 'Pitch' }).click();
+  await expect(analysis.locator('svg[aria-label^="Pitch map"]')).toBeVisible();
+  await analysis.getByRole('button', { name: 'Shot' }).click();
+  const details = await analysis.innerText();
   await demo.play(6);
   await expect(page.locator('.total')).toContainText('63/1');
   await expect(arena).toContainText('Four');
+  expect(await analysis.innerText()).toBe(details);
   await arena.getByRole('button', { name: 'Go live' }).click();
   await expect(arena).toContainText('Six');
   await expect(page.locator('.ring strong')).toHaveText('63');
