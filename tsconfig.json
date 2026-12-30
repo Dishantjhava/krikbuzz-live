@@ -19,6 +19,7 @@
     "web",
     "tests",
     "scripts/ai.ts",
+    "scripts/plans.ts",
     "scripts/ai-status.ts",
     "*.config.ts"
   ]

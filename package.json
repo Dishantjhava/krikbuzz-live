@@ -25,6 +25,8 @@
     "test:load": "node --import tsx tests/load/live.ts",
     "test:recovery": "node --import tsx tests/load/faults.ts",
     "verify:stadium": "node scripts/verify-stadium.mjs",
+    "verify:scale": "node scripts/verify-stadium.mjs --scale",
+    "verify:scale:extended": "node scripts/verify-stadium.mjs --scale --extended",
     "test:capacity": "node --import tsx tests/load/capacity.ts",
     "test:day3:plain": "node --import tsx tests/load/plain.ts",
     "test:day3:mixed": "node --import tsx tests/load/mixed.ts",

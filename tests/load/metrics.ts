@@ -28,6 +28,7 @@ export function measure() {
     return {
       cpuPct: round((usage.user + usage.system) / (performance.now() - started) / 10),
       peakRssMiB: round(process.resourceUsage().maxRSS / 1024),
+      heapMiB: round(process.memoryUsage().heapUsed / 1048576),
       loopP99Ms: round(loop.percentile(99) / 1e6),
       loopMaxMs: round(loop.max / 1e6),
     };

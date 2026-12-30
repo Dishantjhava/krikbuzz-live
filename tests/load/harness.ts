@@ -151,8 +151,13 @@ export async function rig(
   urls?: { subscriber: string; publisher: string },
 ) {
   const { url } = localConfig();
-  for (const endpoint of [url, process.env.REDIS_URL || 'redis://127.0.0.1:56379']) {
-    if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(endpoint).hostname))
+  for (const endpoint of [
+    url,
+    process.env.REDIS_URL || 'redis://127.0.0.1:56379',
+    ...Object.values(urls ?? {}),
+  ]) {
+    const parsed = new URL(endpoint);
+    if (parsed.search || !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname))
       throw Error('Only loopback services allowed');
   }
   const db = await testDatabase();
@@ -221,6 +226,7 @@ export async function rig(
     const s = spawnServer(index);
     servers[index] = s;
     await until(() => Boolean(s.state.url), 'Server startup failed', 20000);
+    if (!/^ws:\/\/127\.0\.0\.1:\d+$/.test(s.state.url)) throw Error('Invalid gateway address');
   }
   async function subscriptions() {
     return ((await redis.sendCommand(['PUBSUB', 'NUMSUB', channel])) as [string, number])[1];

@@ -2,12 +2,20 @@ import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { compare, correct, rig, save, until } from './harness.ts';
 import { clockSample } from '../../web/arena/timeline.ts';
-import { calibrate, distribution, epoch } from './metrics.ts';
+import { calibrate, distribution, epoch, measure } from './metrics.ts';
 
 const free = () => Math.floor(os.freemem() / 1024 ** 2);
+process.env.KRIKBUZZ_TEST_REPORTS = 'local';
 const stages: { size: number; pass?: boolean; [key: string]: unknown }[] = [];
 const reserve = 768;
-for (const size of [100, 250, 500, 1000]) {
+const sizes = [100, 250, 500, 1000];
+const extended = process.env.SCALE_EXTENDED === '1';
+const report = extended ? 'capacity-extended' : 'capacity';
+if (extended) sizes.push(2500, 5000, 10000);
+const generator = measure();
+for (const size of sizes) {
+  const deadline = performance.now() + 180000;
+  const initialHeap = generator().heapMiB;
   // Leave headroom for two workers, socket buffers and unrelated desktop use.
   const before = free();
   if (before < reserve + 320 + size / 4) {
@@ -15,7 +23,17 @@ for (const size of [100, 250, 500, 1000]) {
     break;
   }
   const r = await rig('capacity');
+  let peak = 0;
   let minimum = free();
+  function safe() {
+    minimum = Math.min(minimum, free());
+    return (
+      minimum > reserve &&
+      performance.now() < deadline &&
+      process.memoryUsage().rss < 1024 ** 3 &&
+      !r.fans.some((f) => f.invalid || f.unexpected)
+    );
+  }
   try {
     const offsets: number[] = [];
     const timing = await calibrate(r.db.pool);
@@ -38,9 +56,11 @@ for (const size of [100, 250, 500, 1000]) {
       if (!best) throw Error('No usable clock reading');
       offsets.push(Math.abs(best.offset - timing.offsetMs));
     }
-    while (r.fans.length < size && minimum > reserve) {
+    while (r.fans.length < size && safe()) {
       const first = r.fans.length;
       await r.add(Math.min(50, size - first));
+      peak = Math.max(peak, r.fans.filter((f) => f.socket?.readyState === 1).length);
+      await delay(50);
       await Promise.all(Array.from({ length: r.fans.length - first }, (_, i) => sample(first + i)));
       minimum = Math.min(minimum, free());
       if (r.fans.some((f) => f.failures)) break;
@@ -52,6 +72,9 @@ for (const size of [100, 250, 500, 1000]) {
         before,
         minimum,
         connected: connected.length,
+        peak,
+        attempted: r.fans.length,
+        failed: r.fans.length - connected.length,
         aborted: 'Admission or memory guard',
       });
       if (r.fans.some((f) => f.failures)) process.exitCode = 1;
@@ -59,7 +82,7 @@ for (const size of [100, 250, 500, 1000]) {
     }
     const clock = await calibrate(r.db.pool);
     const subscriptions = await r.subscriptions();
-    for (let i = 0; i < 10 && minimum > reserve; i++) {
+    for (let i = 0; i < 10 && safe(); i++) {
       await r.tick();
       await delay(500);
       minimum = Math.min(minimum, free());
@@ -77,6 +100,7 @@ for (const size of [100, 250, 500, 1000]) {
     const resources = r.servers.map(({ state }) => ({
       metrics: state.metrics,
       pool: state.connections,
+      busy: state.busy,
     }));
     const clockErrorMs = distribution(offsets);
     const pass =
@@ -85,7 +109,7 @@ for (const size of [100, 250, 500, 1000]) {
       correct(checks) &&
       subscriptions === 2 &&
       history.length === 10 &&
-      Boolean(latencyMs && latencyMs.max < 1000);
+      Boolean(latencyMs && latencyMs.max < 1000 && latencyMs.p95 < 500);
     stages.push({
       size,
       pass,
@@ -93,6 +117,13 @@ for (const size of [100, 250, 500, 1000]) {
       minimum,
       clockErrorMs,
       handshakeMs: distribution(connected),
+      attempted: r.fans.length,
+      connected: connected.length,
+      failed: 0,
+      peak,
+      deliveries: history.length,
+      generator: generator(),
+      heapGrowthMiB: generator().heapMiB - initialHeap,
       subscriptions,
       checks,
       latencyMs,
@@ -103,19 +134,23 @@ for (const size of [100, 250, 500, 1000]) {
       if (!pass && minimum > reserve) process.exitCode = 1;
       break;
     }
+  } catch (error) {
+    stages.push({ size, pass: false, attempted: r.fans.length, aborted: 'Stage error' });
+    throw error;
   } finally {
     await r.close();
-    await save('capacity', { reserve, stages });
+    if (stages.at(-1)?.size === size) stages.at(-1)!.cleanup = true;
+    await save(report, { reserve, stages });
   }
 }
-await save('capacity', { reserve, stages });
+await save(report, { reserve, stages });
 
 if (
   process.env.KRIKBUZZ_TEST_REPORTS === 'local' &&
-  (stages.length !== 4 || stages.some((stage) => !stage.pass))
+  (stages.length !== sizes.length || stages.some((stage) => !stage.pass))
 ) {
   console.error(
-    'Capacity review incomplete. Check the last stage in test-results/scale/capacity.json.',
+    'Capacity review incomplete. Check the last stage in test-results/scale/' + report + '.json',
   );
   process.exitCode = 1;
 }

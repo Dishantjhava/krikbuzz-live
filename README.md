@@ -1,5 +1,8 @@
 # Krikbuzz Live
 
+See [scalability and recovery](docs/scalability.md) for local verification,
+capacity limits, operational diagnostics and replica planning.
+
 A real-time match centre for a simulated India vs Australia T20, with live scoring, over predictions, moderated fan chat and match questions.
 
 **Submitted app** · https://krikbuzz-live-n8gq.onrender.com (free hosting, so the first load after idle can be slow)

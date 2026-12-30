@@ -1479,6 +1479,46 @@ withMatch('replaying a backfilled ball keeps the scoreboard live', async ({ page
   await expect(page.locator('.ring strong')).toHaveText('6%');
 });
 
+withMatch(
+  'samples local stadium render intervals independently of socket load',
+  async ({ page, demo }) => {
+    await page.goto(demo.url);
+    const viewer = page.locator('.viewer');
+    await expect(
+      viewer.locator('canvas:visible').or(viewer.getByText(/3D unavailable/)),
+    ).toBeVisible();
+    if ((await viewer.innerText()).includes('3D unavailable')) {
+      console.log('Rendering measurement unavailable: WebGL fallback');
+      return;
+    }
+    const quality = viewer.getByLabel('Render quality');
+    await expect(quality).toHaveValue('Auto');
+    await viewer.scrollIntoViewIfNeeded();
+    for (const mode of ['Auto', 'Low']) {
+      await quality.selectOption(mode);
+      await demo.play(1);
+      const frames = await viewer.evaluate(async (panel) => {
+        const times: number[] = [];
+        const observer = new MutationObserver(() => times.push(Number(panel.dataset.frameMs)));
+        observer.observe(panel, { attributeFilter: ['data-frame-ms'] });
+        await new Promise((resolve) => setTimeout(resolve, 3200));
+        observer.disconnect();
+        return times;
+      });
+      console.log(
+        'Rendered intervals',
+        mode,
+        frames.length,
+        'mean fps',
+        frames.length
+          ? Math.round((1000 * frames.length) / frames.reduce((a, b) => a + b))
+          : 'unavailable',
+      );
+      await expect(quality).toHaveValue(mode);
+    }
+  },
+);
+
 withMatch('match centre still updates if the stadium cannot load', async ({ page, demo }) => {
   await page.route(/\/assets\/scene-[^/]+\.js$/, (route) => route.abort());
   await page.goto(demo.url);
