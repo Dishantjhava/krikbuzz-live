@@ -10,3 +10,11 @@ Length is measured from the striker’s stumps. Full is below 4 m, good
 is 4 to below 6 m and short starts at 6 m. Density cells span 0.5 m
 laterally and 1 m in length. Outside points remain in the list and totals.
 Zone selection narrows the list while the plot retains all filtered balls.
+
+Momentum uses the selected prefix. The projection is runs × 120 / legal
+balls, frozen at completion. Boundaries and wickets mark turning points.
+The worker computes independent win and tie recurrences, rolling legal-ball
+layers over wickets and runs needed. Illegal deliveries reduce the deficit
+without consuming a ball. Free hits suppress wickets. A deficit of one at
+exhaustion is a tie. Whole percentages allocate the remaining share to loss.
+These are simulator probabilities, uncalibrated against real matches.

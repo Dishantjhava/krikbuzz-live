@@ -3,6 +3,7 @@ import type { Ball, Snapshot } from '../../shared/cricket';
 import { direction } from '../../shared/tracking';
 import { colors, exact, filter, vector } from './analysis';
 import './analysis.css';
+import { Momentum } from './MomentumChart';
 import { PitchMap } from './PitchMap';
 import { bounce, bowling } from './pitch';
 
@@ -146,112 +147,138 @@ export default function Analysis({
       </div>
       {partial && <p role="status">Partial history · only loaded deliveries shown</p>}
       <div className="tools">
-        {['Shot wheel', 'Pitch map'].map((k) => (
+        {['Shot wheel', 'Pitch map', 'Momentum'].map((k) => (
           <button key={k} aria-pressed={tab === k} onClick={() => show(k)}>
             {k}
           </button>
         ))}
       </div>
-      <div className="tools">
-        {pitch ? (
-          <>
+      {tab === 'Momentum' ? (
+        partial ? (
+          <p>Waiting for complete innings history</p>
+        ) : (
+          <Momentum
+            rows={all}
+            active={exact(all, seq) ?? all.at(-1)}
+            pick={pick}
+            watch={watch}
+            target={index ? match.innings[0]!.runs + 1 : undefined}
+          />
+        )
+      ) : (
+        <>
+          <div className="tools">
+            {pitch ? (
+              <>
+                <Choice
+                  name="Bowler"
+                  value={bowler}
+                  options={['', ...new Set(all.map((b) => b.bowler))]}
+                  change={setBowler}
+                />
+                <Choice
+                  name="Style"
+                  value={style}
+                  options={['', 'Pace', 'Spin']}
+                  change={setStyle}
+                />
+              </>
+            ) : (
+              <Choice
+                name="Batter"
+                value={batter}
+                options={['', ...new Set(all.map((b) => b.batter))]}
+                change={setBatter}
+              />
+            )}
             <Choice
-              name="Bowler"
-              value={bowler}
-              options={['', ...new Set(all.map((b) => b.bowler))]}
-              change={setBowler}
+              name="From over"
+              value={from}
+              options={overs.filter((o) => o <= +to)}
+              change={start}
             />
-            <Choice name="Style" value={style} options={['', 'Pace', 'Spin']} change={setStyle} />
-          </>
-        ) : (
-          <Choice
-            name="Batter"
-            value={batter}
-            options={['', ...new Set(all.map((b) => b.batter))]}
-            change={setBatter}
-          />
-        )}
-        <Choice
-          name="From over"
-          value={from}
-          options={overs.filter((o) => o <= +to)}
-          change={start}
-        />
-        <Choice name="To over" value={to} options={overs.filter((o) => o >= +from)} change={end} />
-        <Choice
-          name="Outcome"
-          value={outcome}
-          options={['', 0, 1, 2, 3, 4, 6, 'W', 'Wd', 'Nb', 'B']}
-          change={setOutcome}
-        />
-      </div>
-      <p>
-        {tracked.length} tracked {pitch ? 'bounces' : 'shots'} from {source.length} deliveries
-        {pitch && (
-          <>
-            {' '}
-            · {source.length - tracked.length} missing or unsupported · zone list {rows.length}
-          </>
-        )}
-      </p>
-      <div className="visual">
-        {pitch ? (
-          <PitchMap
-            rows={tracked}
-            active={active}
-            pick={(b) => {
-              choose('');
-              pick(b);
-            }}
-            zone={zone}
-            choose={choose}
-          />
-        ) : (
-          <Wheel rows={rows} active={active} pick={pick} />
-        )}
-        <div>
-          {active ? (
-            <div className="detail">
-              <b>
-                #{active.seq} · {active.batter} vs {active.bowler}
-              </b>
-              <p>
-                {active.over - 1}.{active.position} · {t?.dismissal ?? active.outcome} ·{' '}
-                {active.score}/{active.wickets}
-              </p>
-              {pitch && t && (
-                <p>
-                  {t.style} · {t.speedKph} km/h · {t.pitchLengthM} m · {bounce(active)?.zone}
-                </p>
-              )}
-              {t?.angleDeg != null && (
-                <p>
-                  {direction(t.angleDeg)} · {t.angleDeg}° · {t.distanceM} m
-                </p>
-              )}
-              <button onClick={() => watch(active)}>Replay #{active.seq}</button>
-            </div>
-          ) : (
-            <p>No tracked deliveries for these filters.</p>
-          )}
-          <div className="events" role="group" aria-label="Linked deliveries">
-            {rows.map((b) => (
-              <button
-                key={b.seq}
-                aria-pressed={active === b}
-                onFocus={() => pick(b)}
-                onClick={() => pick(b)}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === 'mouse') pick(b);
-                }}
-              >
-                #{b.seq} · {b.over - 1}.{b.position} · {b.batter} ·{' '}
-                {b.tracking?.dismissal ?? b.outcome}
-              </button>
-            ))}
+            <Choice
+              name="To over"
+              value={to}
+              options={overs.filter((o) => o >= +from)}
+              change={end}
+            />
+            <Choice
+              name="Outcome"
+              value={outcome}
+              options={['', 0, 1, 2, 3, 4, 6, 'W', 'Wd', 'Nb', 'B']}
+              change={setOutcome}
+            />
           </div>
-        </div>
-      </div>
+          <p>
+            {tracked.length} tracked {pitch ? 'bounces' : 'shots'} from {source.length} deliveries
+            {pitch && (
+              <>
+                {' '}
+                · {source.length - tracked.length} missing or unsupported · zone list {rows.length}
+              </>
+            )}
+          </p>
+          <div className="visual">
+            {pitch ? (
+              <PitchMap
+                rows={tracked}
+                active={active}
+                pick={(b) => {
+                  choose('');
+                  pick(b);
+                }}
+                zone={zone}
+                choose={choose}
+              />
+            ) : (
+              <Wheel rows={rows} active={active} pick={pick} />
+            )}
+            <div>
+              {active ? (
+                <div className="detail">
+                  <b>
+                    #{active.seq} · {active.batter} vs {active.bowler}
+                  </b>
+                  <p>
+                    {active.over - 1}.{active.position} · {t?.dismissal ?? active.outcome} ·{' '}
+                    {active.score}/{active.wickets}
+                  </p>
+                  {pitch && t && (
+                    <p>
+                      {t.style} · {t.speedKph} km/h · {t.pitchLengthM} m · {bounce(active)?.zone}
+                    </p>
+                  )}
+                  {t?.angleDeg != null && (
+                    <p>
+                      {direction(t.angleDeg)} · {t.angleDeg}° · {t.distanceM} m
+                    </p>
+                  )}
+                  <button onClick={() => watch(active)}>Replay #{active.seq}</button>
+                </div>
+              ) : (
+                <p>No tracked deliveries for these filters.</p>
+              )}
+              <div className="events" role="group" aria-label="Linked deliveries">
+                {rows.map((b) => (
+                  <button
+                    key={b.seq}
+                    aria-pressed={active === b}
+                    onFocus={() => pick(b)}
+                    onClick={() => pick(b)}
+                    onPointerEnter={(e) => {
+                      if (e.pointerType === 'mouse') pick(b);
+                    }}
+                  >
+                    #{b.seq} · {b.over - 1}.{b.position} · {b.batter} ·{' '}
+                    {b.tracking?.dismissal ?? b.outcome}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
