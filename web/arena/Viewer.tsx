@@ -184,10 +184,16 @@ export function Viewer({
           <span>
             <Box size={15} />
             {reviewing ? '3D replay' : '3D stadium'}
-            <select aria-label="Render quality" value={quality}
+            {reviewing && ball && <b>#{ball.seq}</b>}
+            <select
+              aria-label="Render quality"
+              value={quality}
               style={{ pointerEvents: 'auto', background: '#102332', color: 'white', border: 0 }}
-              onChange={e => setQuality(e.target.value as Quality)}>
-              {['Auto', 'Low', 'Medium', 'High'].map(q => <option key={q}>{q}</option>)}
+              onChange={(e) => setQuality(e.target.value as Quality)}
+            >
+              {['Auto', 'Low', 'Medium', 'High'].map((q) => (
+                <option key={q}>{q}</option>
+              ))}
             </select>
           </span>
           {ball && (
@@ -251,6 +257,7 @@ export function Viewer({
                   onChange={(e) => setView(e.target.value as Camera)}
                 >
                   <option>Broadcast</option>
+                  <option>Director</option>
                   <option>Side on</option>
                   <option>Aerial</option>
                 </select>

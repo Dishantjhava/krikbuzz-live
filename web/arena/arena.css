@@ -403,7 +403,33 @@
   .controls input {
     margin: 0 6px;
   }
-  .cam span {
+  .viewer .cam span {
+    display: inline;
+  }
+  .viewer .cam {
+    gap: 3px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  .viewer .cam svg:first-child {
+    display: none;
+  }
+  .viewer .controls {
+    flex-wrap: wrap;
+  }
+  .viewer .controls input {
+    order: -1;
+    flex-basis: 100%;
+    height: 16px;
+  }
+  .viewer .caption {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  .viewer .caption > span {
+    gap: 4px;
+  }
+  .viewer .caption > span svg {
     display: none;
   }
   .histogram {
@@ -509,6 +535,15 @@
 }
 .viewer .caption > span {
   letter-spacing: 0.15px;
+}
+.viewer .caption select {
+  font: inherit;
+  border-radius: 5px;
+  min-height: 30px;
+  cursor: pointer;
+}
+.viewer .caption select:focus-visible {
+  outline: 2px solid white;
 }
 .delivery-analysis {
   padding: 20px 22px;

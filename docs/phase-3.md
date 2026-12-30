@@ -24,3 +24,8 @@ Partnerships require continuous history from the innings start, matching
 striker, over and official totals. Byes change ends but are not conceded
 by the bowler. Penalty extras leave the strike unchanged. Strike switches
 again at each completed over, after replacing a dismissed striker.
+
+Director pushes toward release and cuts 55 ms after recorded contact.
+It uses the posed ball, including the bowler’s hand, then pans toward the
+fielding play or frames the wicket and keeper. Seeking reconstructs the
+camera from sequence and playhead. No timing or simulator changes are needed.

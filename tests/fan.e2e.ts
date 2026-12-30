@@ -1565,9 +1565,8 @@ withMatch(
               this,
               fn &&
                 ((event: MessageEvent) => {
-                  if (JSON.parse(event.data).type === 'ball')
-                    setTimeout(() => fn.call(this, event), 950);
-                  else fn.call(this, event);
+                  // Preserve WebSocket ordering through replay and its synced marker.
+                  setTimeout(() => fn.call(this, event), 950);
                 }),
             );
           },
@@ -1588,6 +1587,21 @@ withMatch(
         }),
       );
       const delta = Math.abs(a! - b!);
+      const readings = await Promise.all(
+        [page, mobile].map((device) =>
+          device.locator('.viewer').evaluate((el) => ({
+            seq: Number(el.getAttribute('data-seq')),
+            ms: el.querySelector('input')!.valueAsNumber * 1000,
+          })),
+        ),
+      );
+      console.log(
+        'Sequence difference',
+        Math.abs(readings[0]!.seq - readings[1]!.seq),
+        'sampled playhead difference ms',
+        Math.abs(readings[0]!.ms - readings[1]!.ms),
+      );
+      expect(readings[0]!.seq).toEqual(readings[1]!.seq);
       console.log('Estimated playback start difference (ms)', Math.round(delta));
       expect(delta).toBeLessThan(200);
       expect(
@@ -1602,6 +1616,13 @@ withMatch(
       await mobile.getByRole('button', { name: 'Go live', exact: true }).click();
       await expect(mobile.locator('.viewer')).toHaveAttribute('data-clock', 'synced');
       await expect(mobile.locator('.viewer')).toHaveAttribute('data-seq', '57');
+      await mobile.context().setOffline(true);
+      await mobile.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await demo.play('Wd', 'Nb', 2);
+      await expect(page.locator('.viewer')).toHaveAttribute('data-seq', '60');
+      await mobile.context().setOffline(false);
+      await expect(mobile.locator('.viewer')).toHaveAttribute('data-seq', '60');
+      await expect(mobile.locator('.viewer')).toHaveAttribute('data-clock', 'synced');
     } finally {
       await mobile.close();
     }

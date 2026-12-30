@@ -4,7 +4,8 @@ import { ground } from './ground';
 import { players } from './players';
 import { duration, ease, release, shot } from './motion';
 
-export type Camera = 'Broadcast' | 'Side on' | 'Aerial';
+import { director } from './director';
+export type Camera = 'Broadcast' | 'Side on' | 'Aerial' | 'Director';
 export function createScene(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -53,7 +54,12 @@ export function createScene(canvas: HTMLCanvasElement) {
     const cut = view === 'Broadcast' && followShot && time > contact + 0.12;
     const end = path.at(duration);
     camera.aspect = w / h;
-    if (view === 'Aerial') {
+    if (view === 'Director') {
+      const lens = director(event.seq, path, time, [x, y, z]);
+      camera.position.set(...lens.eye);
+      camera.lookAt(...lens.aim);
+      camera.fov = Math.max(lens.fov, 29 / camera.aspect);
+    } else if (view === 'Aerial') {
       camera.position.set(end[0] * 0.35, viewHeight(), 40);
       camera.lookAt(end[0] * 0.41, 0, end[2] * 0.4 - 5);
       camera.fov = 45;
