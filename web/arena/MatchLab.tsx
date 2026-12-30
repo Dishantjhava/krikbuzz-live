@@ -3,6 +3,8 @@ import type { Ball, Snapshot } from '../../shared/cricket';
 import { direction } from '../../shared/tracking';
 import { colors, exact, filter, vector } from './analysis';
 import './analysis.css';
+import { PitchMap } from './PitchMap';
+import { bounce, bowling } from './pitch';
 
 export type Linked = { rows: Ball[]; active?: Ball; pick: (b: Ball) => void };
 function Wheel({ rows, active, pick }: Linked) {
@@ -106,13 +108,20 @@ export default function Analysis({
   const [index, setIndex] = useState(match.innings.length - 1);
   const [seq, setSeq] = useState<number>();
   const [batter, setBatter] = useState('');
+  const [tab, show] = useState('Shot wheel');
+  const [bowler, setBowler] = useState(''),
+    [style, setStyle] = useState(''),
+    [zone, choose] = useState('');
+  const pitch = tab === 'Pitch map';
   const [outcome, setOutcome] = useState('');
   const [from, start] = useState('1'),
     [to, end] = useState('20');
   const innings = match.innings[index]!;
   const all = balls.filter((b) => b.innings === index + 1);
-  const source = filter(all, +from, +to, outcome, batter);
-  const rows = source.filter(vector);
+  const base = filter(all, +from, +to, outcome, pitch ? '' : batter);
+  const source = pitch ? bowling(base, bowler, style) : base;
+  const tracked = pitch ? source.filter(bounce) : source.filter(vector);
+  const rows = pitch && zone ? tracked.filter((b) => bounce(b)?.zone === zone) : tracked;
   const active = exact(rows, seq) ?? rows.at(-1);
   const pick = (b: Ball) => setSeq(b.seq);
   const t = active?.tracking;
@@ -126,6 +135,8 @@ export default function Analysis({
             onClick={() => {
               setIndex(j);
               setBatter('');
+              setBowler('');
+              choose('');
               setSeq(undefined);
             }}
           >
@@ -134,14 +145,32 @@ export default function Analysis({
         ))}
       </div>
       {partial && <p role="status">Partial history · only loaded deliveries shown</p>}
-      <h3>Shot wheel</h3>
       <div className="tools">
-        <Choice
-          name="Batter"
-          value={batter}
-          options={['', ...new Set(all.map((b) => b.batter))]}
-          change={setBatter}
-        />
+        {['Shot wheel', 'Pitch map'].map((k) => (
+          <button key={k} aria-pressed={tab === k} onClick={() => show(k)}>
+            {k}
+          </button>
+        ))}
+      </div>
+      <div className="tools">
+        {pitch ? (
+          <>
+            <Choice
+              name="Bowler"
+              value={bowler}
+              options={['', ...new Set(all.map((b) => b.bowler))]}
+              change={setBowler}
+            />
+            <Choice name="Style" value={style} options={['', 'Pace', 'Spin']} change={setStyle} />
+          </>
+        ) : (
+          <Choice
+            name="Batter"
+            value={batter}
+            options={['', ...new Set(all.map((b) => b.batter))]}
+            change={setBatter}
+          />
+        )}
         <Choice
           name="From over"
           value={from}
@@ -157,10 +186,29 @@ export default function Analysis({
         />
       </div>
       <p>
-        {rows.length} tracked shots from {source.length} deliveries
+        {tracked.length} tracked {pitch ? 'bounces' : 'shots'} from {source.length} deliveries
+        {pitch && (
+          <>
+            {' '}
+            · {source.length - tracked.length} missing or unsupported · zone list {rows.length}
+          </>
+        )}
       </p>
       <div className="visual">
-        <Wheel rows={rows} active={active} pick={pick} />
+        {pitch ? (
+          <PitchMap
+            rows={tracked}
+            active={active}
+            pick={(b) => {
+              choose('');
+              pick(b);
+            }}
+            zone={zone}
+            choose={choose}
+          />
+        ) : (
+          <Wheel rows={rows} active={active} pick={pick} />
+        )}
         <div>
           {active ? (
             <div className="detail">
@@ -171,6 +219,11 @@ export default function Analysis({
                 {active.over - 1}.{active.position} · {t?.dismissal ?? active.outcome} ·{' '}
                 {active.score}/{active.wickets}
               </p>
+              {pitch && t && (
+                <p>
+                  {t.style} · {t.speedKph} km/h · {t.pitchLengthM} m · {bounce(active)?.zone}
+                </p>
+              )}
               {t?.angleDeg != null && (
                 <p>
                   {direction(t.angleDeg)} · {t.angleDeg}° · {t.distanceM} m
@@ -179,7 +232,7 @@ export default function Analysis({
               <button onClick={() => watch(active)}>Replay #{active.seq}</button>
             </div>
           ) : (
-            <p>No tracked shots for these filters.</p>
+            <p>No tracked deliveries for these filters.</p>
           )}
           <div className="events" role="group" aria-label="Linked deliveries">
             {rows.map((b) => (

@@ -1,4 +1,18 @@
 import { it, expect } from 'vitest';
+import { bounce, bowling, cells, zone } from '../web/arena/pitch';
+it('uses the actual bounce, counts bins once and retains off-plot rows', () => {
+  expect([3.99, 4, 5.99, 6].map(zone)).toEqual(['Full', 'Good', 'Good', 'Short']);
+  const wide = deliver(newMatch(), 'Wd', '').ball;
+  expect(bounce(wide)!.x).toBeLessThan(wide.tracking!.lineM);
+  expect(bounce(wide)!.x).toBeGreaterThan(0);
+  expect(bounce({ ...wide, tracking: undefined })).toBeUndefined();
+  const out = { ...wide, tracking: { ...wide.tracking!, pitchLengthM: 11 } };
+  expect(bounce(out)?.out).toBe(true);
+  expect(cells([wide, wide, out]).flatMap((c) => c.balls)).toHaveLength(2);
+  expect(cells([])).toEqual([]);
+  expect(bowling([wide], wide.bowler, wide.tracking!.style)).toEqual([wide]);
+  expect(bowling([wide], 'Other', '')).toEqual([]);
+});
 import { deliver, newMatch } from '../shared/scoring';
 import { exact, filter, vector } from '../web/arena/analysis';
 const ball = deliver(newMatch(), 4, '').ball;
