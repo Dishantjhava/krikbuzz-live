@@ -18,3 +18,9 @@ layers over wickets and runs needed. Illegal deliveries reduce the deficit
 without consuming a ball. Free hits suppress wickets. A deficit of one at
 exhaustion is a tie. Whole percentages allocate the remaining share to loss.
 These are simulator probabilities, uncalibrated against real matches.
+
+Player totals use the official scorecard. Dots are scoreless legal balls.
+Partnerships require continuous history from the innings start, matching
+striker, over and official totals. Byes change ends but are not conceded
+by the bowler. Penalty extras leave the strike unchanged. Strike switches
+again at each completed over, after replacing a dismissed striker.

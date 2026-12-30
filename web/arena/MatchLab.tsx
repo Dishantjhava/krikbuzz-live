@@ -3,6 +3,7 @@ import type { Ball, Snapshot } from '../../shared/cricket';
 import { direction } from '../../shared/tracking';
 import { colors, exact, filter, vector } from './analysis';
 import './analysis.css';
+import { PlayersPanel } from './PlayersPanel';
 import { Momentum } from './MomentumChart';
 import { PitchMap } from './PitchMap';
 import { bounce, bowling } from './pitch';
@@ -147,13 +148,35 @@ export default function Analysis({
       </div>
       {partial && <p role="status">Partial history · only loaded deliveries shown</p>}
       <div className="tools">
-        {['Shot wheel', 'Pitch map', 'Momentum'].map((k) => (
+        {['Shot wheel', 'Pitch map', 'Momentum', 'Players'].map((k) => (
           <button key={k} aria-pressed={tab === k} onClick={() => show(k)}>
             {k}
           </button>
         ))}
       </div>
-      {tab === 'Momentum' ? (
+      {tab === 'Players' ? (
+        <PlayersPanel
+          innings={innings}
+          rows={all}
+          first={
+            index ? (balls.filter((b) => b.innings === 1).at(-1)?.seq ?? 0) + 1 : match.firstSeq
+          }
+          target={index ? match.innings[0]!.runs + 1 : undefined}
+          partial={partial}
+          watch={watch}
+          open={(name, bowling) => {
+            start('1');
+            end('20');
+            setOutcome('');
+            choose('');
+            setStyle('');
+            setBatter(bowling ? '' : name);
+            setBowler(bowling ? name : '');
+            setSeq(undefined);
+            show(bowling ? 'Pitch map' : 'Shot wheel');
+          }}
+        />
+      ) : tab === 'Momentum' ? (
         partial ? (
           <p>Waiting for complete innings history</p>
         ) : (
