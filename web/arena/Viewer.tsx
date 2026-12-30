@@ -215,9 +215,9 @@ export function Viewer({
           </div>
         )}
         <div className="controls">
-          {ball && engine && !failed && (
+          {ball && !failed && (
             <>
-              <button aria-label={label} title={label} onClick={toggle}>
+              <button aria-label={label} title={label} onClick={toggle} disabled={!engine}>
                 {done ? (
                   <RotateCcw />
                 ) : paused ? (
@@ -226,12 +226,13 @@ export function Viewer({
                   <Pause fill="currentColor" />
                 )}
               </button>
-              {!done && (
+              {engine && !done && (
                 <button title="Replay this ball" aria-label="Replay this ball" onClick={replay}>
                   <RotateCcw />
                 </button>
               )}
               <input
+                disabled={!engine}
                 ref={progress}
                 aria-label="Animation position"
                 min="0"

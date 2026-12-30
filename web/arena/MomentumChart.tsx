@@ -7,11 +7,31 @@ function Forecast({ state }: { state: State }) {
   const [result, set] = useState<Odds | null>();
   const { need, hands, left, free } = state;
   useEffect(() => {
-    const worker = new Worker(new URL('./estimate.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e) => set(e.data);
-    worker.onerror = () => set(null);
-    worker.postMessage({ need, hands, left, free });
-    return () => worker.terminate();
+    let worker: Worker | undefined;
+    function refresh() {
+      worker?.terminate();
+      if (document.hidden) return;
+      try {
+        worker = new Worker(new URL('./estimate.worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = (e) => {
+          set(e.data);
+          worker?.terminate();
+        };
+        worker.onerror = () => {
+          set(null);
+          worker?.terminate();
+        };
+        worker.postMessage({ need, hands, left, free });
+      } catch {
+        set(null);
+      }
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      worker?.terminate();
+    };
   }, [need, hands, left, free]);
   return (
     <p role="status">

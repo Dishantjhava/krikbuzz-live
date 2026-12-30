@@ -51,10 +51,9 @@ export function players(scene: T.Scene) {
   const batches = [round, limb, block, shade];
   const rod = limb.piece,
     oval = round.piece;
-  return function pose(ball: Ball, t: number) {
+  return function pose(ball: Ball, t: number, path: ReturnType<typeof shot>) {
     batches.forEach((b) => b.start());
-    const path = shot(ball),
-      after = t - path.impact,
+    const after = t - path.impact,
       hit = ease(after / 0.25);
     let hand: Point = [0, 0, 0];
     function man(role: Role, x: number, z: number, yaw: number, run = 0, pickup = 0) {

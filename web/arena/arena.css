@@ -50,7 +50,7 @@
   background: #021736bc;
   border: 1px solid #ffffff38;
   padding: 7px 10px;
-  backdrop-filter: blur(10px);
+  background-color: #061c3aee;
 }
 .caption > span svg {
   color: #75f5d6;
@@ -829,4 +829,57 @@
 .lab :focus-visible {
   outline: 3px solid #185ed5;
   outline-offset: 2px;
+}
+.lab.panel {
+  margin: 0;
+  padding: 16px 20px;
+  font-variant-numeric: tabular-nums;
+}
+.lab .study button:hover[aria-pressed='true'] {
+  background: #123669;
+  color: white;
+}
+.lab-title {
+  padding: 0 4px;
+  text-align: left;
+}
+.lab-title span {
+  background: #edf4ff;
+  border-radius: 20px;
+  padding: 7px 12px;
+}
+.lab-title[aria-expanded='true'] {
+  border-bottom: 1px solid #dae3f3;
+  padding-bottom: 12px;
+  border-radius: 0;
+}
+.viewer .controls button,
+.viewer .cam {
+  min-height: 40px;
+  min-width: 40px;
+  background-color: #071b38cf;
+}
+.viewer .controls .resume {
+  background: #bd173b;
+  padding: 0 9px;
+}
+.viewer .controls :focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .lab.panel {
+    padding: 12px;
+  }
+  .lab-title {
+    font-size: 16px;
+  }
+  .viewer .caption strong {
+    flex-wrap: wrap;
+    gap: 3px;
+    line-height: 1.3;
+  }
+  .viewer .controls {
+    justify-content: space-between;
+  }
 }

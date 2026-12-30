@@ -48,7 +48,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       height = Math.round(h * scale);
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
     const path = shot(event);
-    const [x, y, z] = pose(event, time);
+    const [x, y, z] = pose(event, time, path);
     const contact = path.impact;
     const followShot = path.caught || (path.struck && event.runs > 0);
     const cut = view === 'Broadcast' && followShot && time > contact + 0.12;
@@ -105,15 +105,17 @@ export function createScene(canvas: HTMLCanvasElement) {
       cut ? contact : release,
       time - (view === 'Aerial' ? duration : cut ? 1.1 : 0.29),
     );
-    if (time > begin)
-      for (let i = 0; i < 90; i++) {
-        const f = i / 90;
-        from.set(...path.at(begin + f * (time - begin)));
-        to.set(...path.at(begin + ((i + 1) / 90) * (time - begin)));
+    const segments = Math.round(90 * quality);
+    if (time > begin) {
+      from.set(...path.at(begin));
+      for (let i = 0; i < segments; i++) {
+        const f = i / segments;
+        to.set(...path.at(begin + ((i + 1) / segments) * (time - begin)));
         const width = (0.008 + f * 0.038) * size;
         stamp.position.lerpVectors(from, to, 0.5);
         stamp.scale.set(width, from.distanceTo(to) + 0.004, width);
-        stamp.quaternion.setFromUnitVectors(up, to.sub(from).normalize());
+        stamp.quaternion.setFromUnitVectors(up, from.subVectors(to, from).normalize());
+        from.copy(to);
         stamp.updateMatrix();
         tracer.setMatrixAt(i, stamp.matrix);
         tracer.setColorAt(
@@ -122,6 +124,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         );
         tracer.count++;
       }
+    }
     tracer.instanceMatrix.needsUpdate = true;
     if (tracer.instanceColor) tracer.instanceColor.needsUpdate = true;
     renderer.render(scene, camera);

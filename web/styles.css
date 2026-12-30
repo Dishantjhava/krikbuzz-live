@@ -1181,3 +1181,32 @@ dialog p {
     font-size: 45px;
   }
 }
+.hero .total strong,
+.hero .total span,
+.hero .rates b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.strip .over {
+  min-width: 0;
+}
+.strip .dots {
+  max-height: 88px;
+  overflow-y: auto;
+  padding-block: 2px;
+}
+.strip .dots .dot {
+  white-space: nowrap;
+}
+.context .badge,
+.situation {
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .badge i {
+    animation: none;
+  }
+}

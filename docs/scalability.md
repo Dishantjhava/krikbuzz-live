@@ -45,7 +45,9 @@ The gateway extrapolates database time for 30 seconds. Browsers refresh at
 plus midpoint offset minus the recorded timestamp and 500 ms buffer. A frame
 skip therefore costs visual detail without accumulating clock drift.
 The browser test compares calculated starts, not physical scanout.
-Auto steps down after six intervals over 38 ms and up after 120 below 24 ms.
+Auto steps down at 12 pressure points. Intervals over 38 ms add two,
+those over 30 ms add one and faster frames remove one. Recovery requires
+120 intervals below 24 ms.
 Low targets 30 fps at 60% linear resolution. Inspect data-frame-ms and
 data-scale on .viewer locally. Hidden tabs and offscreen panels stop drawing.
 

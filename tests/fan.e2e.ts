@@ -1520,6 +1520,165 @@ withMatch(
   },
 );
 
+withMatch('Phase 3 linked replay, responsive views and lazy loading', async ({ page, demo }) => {
+  const errors: string[] = [];
+  let chunks = 0,
+    reads = 0;
+  page.on('pageerror', (e) => errors.push(e.name));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text().slice(0, 60));
+  });
+  page.on('requestfailed', (r) => {
+    if (r.failure()?.errorText !== 'net::ERR_ABORTED') errors.push(new URL(r.url()).pathname);
+  });
+  page.on('response', (r) => {
+    if (r.status() >= 400) errors.push(r.status() + ' ' + new URL(r.url()).pathname);
+  });
+  page.on('request', (r) => {
+    if (r.url().includes('/MatchLab-')) chunks++;
+    if (r.url().includes('/balls?since=')) reads++;
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(demo.url);
+  await expect(page.locator('.badge')).toHaveText('Live');
+  const viewer = page.locator('.viewer');
+  await expect(viewer.getByLabel('Camera angle')).toBeVisible();
+  await viewer.getByLabel('Camera angle').selectOption('Director');
+  await expect(viewer.getByRole('button', { name: 'Play animation' })).toBeVisible();
+  expect(chunks).toBe(0);
+  const lab = page.locator('.lab'),
+    toggle = lab.locator('.lab-title');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  const tab = (name: string) => lab.getByRole('button', { name, exact: true });
+  await expect(lab.locator('.events button').first()).toBeVisible();
+  await expect(viewer.locator('canvas')).toBeVisible();
+  await expect(viewer.getByLabel('Camera angle')).toHaveValue('Director');
+  const initial = reads;
+  await tab('Momentum').click();
+  await lab.locator('.events button').first().click();
+  for (const name of ['Pitch map', 'Shot wheel']) {
+    await tab(name).click();
+    await expect(tab('Replay #1')).toBeVisible();
+  }
+  await tab('Replay #1').click();
+  await expect(viewer).toHaveAttribute('data-seq', '1');
+  await demo.play('Wd', 'Nb', 'Nb', 4);
+  await expect(page.locator('.total')).toContainText('64/1');
+  await expect(viewer).toHaveAttribute('data-seq', '1');
+  await viewer.getByText('Go live').click();
+  await expect(viewer).toHaveAttribute('data-seq', '59');
+  await tab('Pitch map').click();
+  await tab('Density').click();
+  for (const n of [55, 56, 57, 58]) {
+    const row = lab.locator('.events button').filter({ hasText: '#' + n + ' ·' });
+    await row.focus();
+    await tab('Replay #' + n).click();
+    await expect(viewer).toHaveAttribute('data-seq', String(n));
+    await viewer.getByText('Go live').click();
+  }
+  await tab('Players').click();
+  await lab.locator('.roster button').first().click();
+  await expect(lab.getByLabel('Batter')).not.toHaveValue('');
+  await toggle.click();
+  await toggle.click();
+  await tab('Tilt field').click();
+  await tab('Top-down view').click();
+  expect(reads).toBe(initial);
+  const folder = 'playwright-report/phase3/';
+  await mkdir(folder, { recursive: true });
+  const fits = async () =>
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  for (const width of [360, 390, 768, 1366, 1440, 844]) {
+    await page.setViewportSize({ width, height: width === 844 ? 390 : 940 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await fits();
+    await page.screenshot({ path: folder + 'match-' + width + '.png' });
+    await lab.screenshot({ path: folder + 'wheel-' + width + '.png' });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await tab('Pitch map').click();
+  await tab('Density').click();
+  await lab.screenshot({ path: folder + 'density-390.png' });
+  await tab('Momentum').click();
+  await lab.screenshot({ path: folder + 'momentum-390.png' });
+  await tab('Players').click();
+  await fits();
+  for (const route of ['scorecard', 'deliveries', 'predict', 'chat', 'live']) {
+    await page.locator('nav a[href="#' + route + '"]').click();
+    await expect(page.locator('nav a[aria-current]')).toHaveAttribute('href', '#' + route);
+    await expect(
+      page
+        .locator(
+          (
+            {
+              scorecard: '.full',
+              deliveries: '.feed',
+              predict: '.pick-panel',
+              chat: '.chat',
+              live: '.viewer',
+            } as Record<string, string>
+          )[route]!,
+        )
+        .first(),
+    ).toBeVisible();
+    await fits();
+  }
+  expect(errors).toEqual([]);
+});
+
+withMatch('Phase 3 chase worker and hidden-tab recovery', async ({ page, demo }) => {
+  await page.goto(demo.url);
+  await expect(page.locator('.badge')).toHaveText('Live');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await demo.play(...Array<6>(10).fill(6), ...Array<'W'>(9).fill('W'), 'Wd');
+  await expect(page.locator('.total').last()).toContainText('1/0');
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('.viewer')).toHaveAttribute('data-seq', '75');
+  await page.locator('.lab-title').click();
+  await page.locator('.lab').getByText('Momentum', { exact: true }).click();
+  await expect(page.locator('.lab')).toContainText(/Win \d+% · Tie \d+% · Loss \d+%/);
+  await expect(page.locator('.lab')).toContainText('117 needed');
+});
+
+withMatch('Phase 3 narrow screen, long names, many extras and no WebGL', async ({ page, demo }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = new Proxy(original, {
+      apply(target, canvas, args) {
+        return String(args[0]).startsWith('webgl') ? null : Reflect.apply(target, canvas, args);
+      },
+    });
+  });
+  await demo.play(...Array<6>(12).fill(6), ...Array<'Wd'>(18).fill('Wd'));
+  await page.route('**/api/matches', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.matches[0].innings[0].batting[0].name = 'VeryLongUnbrokenPlayerName'.repeat(3);
+    await route.fulfill({ response, json });
+  });
+  await page.goto(demo.url);
+  await expect(page.locator('.viewer')).toContainText('3D unavailable');
+  await expect(page.locator('.total')).toContainText('147/1');
+  await page.locator('.lab-title').click();
+  await page.locator('.lab').getByText('Players', { exact: true }).click();
+  const name = page.locator('.roster button').first();
+  await expect(name).toContainText('VeryLongUnbrokenPlayerName');
+  expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await demo.play(1);
+  await expect(page.locator('.total')).toContainText('148/1');
+});
+
 withMatch('match centre still updates if the stadium cannot load', async ({ page, demo }) => {
   await page.route(/\/assets\/scene-[^/]+\.js$/, (route) => route.abort());
   await page.goto(demo.url);

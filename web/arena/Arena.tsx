@@ -5,8 +5,21 @@ import type { Ball, Snapshot, Innings } from '../../shared/cricket';
 import { Hero, Dot } from '../Hero';
 import { Viewer, describe, type Selection } from './Viewer';
 import { breakdown, mergeDeliveries } from './stats';
-import { lazy, Suspense } from 'react';
+import { Component, lazy, Suspense, type ReactNode } from 'react';
 const Analysis = lazy(() => import('./MatchLab'));
+class AnalysisBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <p role="alert">Analysis unavailable. Reload to retry. Live scoring remains active.</p>
+    ) : (
+      this.props.children
+    );
+  }
+}
 
 // Cache this round as it streams. Backfill only on a late join or a gap beyond the recent window.
 function useRound(match: Snapshot) {
@@ -165,9 +178,11 @@ export function Arena(props: ComponentProps<typeof Hero>) {
           Match analysis <span>{open ? 'Close −' : 'Explore +'}</span>
         </button>
         {open && (
-          <Suspense fallback={<p role="status">Loading analysis…</p>}>
-            <Analysis match={match} balls={balls} watch={watch} partial={loading || error} />
-          </Suspense>
+          <AnalysisBoundary>
+            <Suspense fallback={<p role="status">Loading analysis…</p>}>
+              <Analysis match={match} balls={balls} watch={watch} partial={loading || error} />
+            </Suspense>
+          </AnalysisBoundary>
         )}
       </section>
       <div className="analytics">

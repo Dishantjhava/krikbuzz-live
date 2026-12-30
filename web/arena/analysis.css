@@ -57,7 +57,7 @@
   font-weight: 750;
   gap: 16px;
 }
-.detail {
+.study .detail {
   background: #f2f6fb;
   padding: 14px;
   border-radius: 12px;
@@ -89,7 +89,82 @@
 }
 .study .roster button {
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .study article {
   margin: 8px 0;
+}
+.study .tools {
+  height: auto;
+}
+.study .switcher {
+  padding: 5px;
+  background: #eff4fb;
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.study .switcher button {
+  font-weight: 650;
+  background: transparent;
+  color: #324866;
+}
+.study .switcher [aria-pressed='true'] {
+  background: #123669;
+  color: white;
+  box-shadow: 0 2px 5px #10294820;
+}
+.study .detail p,
+.study p {
+  margin: 7px 0;
+}
+.study .detail {
+  min-height: 146px;
+}
+.study summary {
+  padding: 12px 0;
+  color: #164cb2;
+  cursor: pointer;
+  font-weight: 650;
+}
+.study input[type='range'] {
+  display: block;
+  width: 100%;
+  height: 38px;
+  accent-color: #154db9;
+}
+.study select {
+  border: 1px solid #ccd8eb;
+  background: white;
+}
+.study .events {
+  scrollbar-gutter: stable;
+  grid-template-columns: minmax(0, 1fr);
+}
+.study .events button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.study h3 {
+  margin: 17px 0 10px;
+}
+@media (max-width: 600px) {
+  .study .switcher {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .study .tools label {
+    flex: 1 1 40%;
+  }
+  .study .tools select {
+    width: 100%;
+    padding-inline: 6px;
+  }
+  .study .visual svg {
+    max-height: 310px;
+  }
+  .study .keys {
+    gap: 10px;
+  }
 }

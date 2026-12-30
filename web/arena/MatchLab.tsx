@@ -32,34 +32,39 @@ function Wheel({ rows, active, pick }: Linked) {
           <text x="75">Leg</text>
           <text y="74">63 m rope</text>
         </g>
-        {rows.map((b) => {
-          const { x, y, start } = vector(b)!;
-          const color = colors[b.outcome];
-          const selected = active === b;
-          return (
-            <g
-              key={b.seq}
-              opacity={!active || selected ? 1 : 0.42}
-              onPointerEnter={() => pick(b)}
-              onClick={() => pick(b)}
-              style={{ cursor: 'pointer' }}
-            >
-              <line
-                x1={start}
-                y1="8.5"
-                x2={x}
-                y2={y}
-                stroke={color}
-                strokeWidth={selected ? 1.8 : 0.9}
-                strokeDasharray={b.outcome === 'W' ? '2 2' : undefined}
-              />
-              <circle cx={x} cy={y} r={selected ? 4 : 3} fill={color} />
-              <text x={x} y={y + 1.55} fill="white" fontSize="4.5" textAnchor="middle">
-                {b.outcome === 'W' ? 'C' : b.outcome}
-              </text>
-            </g>
-          );
-        })}
+        {rows
+          .slice()
+          .sort((a, b) => Number(a === active) - Number(b === active))
+          .map((b) => {
+            const { x, y, start } = vector(b)!;
+            const color = colors[b.outcome];
+            const selected = active === b;
+            return (
+              <g
+                key={b.seq}
+                opacity={!active || selected ? 1 : 0.42}
+                onPointerMove={(e) => {
+                  if (e.pointerType === 'mouse') pick(b);
+                }}
+                onClick={() => pick(b)}
+                style={{ cursor: 'pointer' }}
+              >
+                <line
+                  x1={start}
+                  y1="8.5"
+                  x2={x}
+                  y2={y}
+                  stroke={color}
+                  strokeWidth={selected ? 1.8 : 0.9}
+                  strokeDasharray={b.outcome === 'W' ? '2 2' : undefined}
+                />
+                <circle cx={x} cy={y} r={selected ? 4 : 3} fill={color} />
+                <text x={x} y={y + 1.55} fill="white" fontSize="4.5" textAnchor="middle">
+                  {b.outcome === 'W' ? 'C' : b.outcome}
+                </text>
+              </g>
+            );
+          })}
       </svg>
       <div className="keys">
         {[0, 1, 2, 3, 4, 6, 'W'].map((k) => (
@@ -124,7 +129,7 @@ export default function Analysis({
   const source = pitch ? bowling(base, bowler, style) : base;
   const tracked = pitch ? source.filter(bounce) : source.filter(vector);
   const rows = pitch && zone ? tracked.filter((b) => bounce(b)?.zone === zone) : tracked;
-  const active = exact(rows, seq) ?? rows.at(-1);
+  const active = seq === undefined ? rows.at(-1) : exact(rows, seq);
   const pick = (b: Ball) => setSeq(b.seq);
   const t = active?.tracking;
   return (
@@ -147,9 +152,24 @@ export default function Analysis({
         ))}
       </div>
       {partial && <p role="status">Partial history · only loaded deliveries shown</p>}
-      <div className="tools">
+      <div className="switcher">
         {['Shot wheel', 'Pitch map', 'Momentum', 'Players'].map((k) => (
-          <button key={k} aria-pressed={tab === k} onClick={() => show(k)}>
+          <button
+            key={k}
+            aria-pressed={tab === k}
+            onClick={() => {
+              if (tab === 'Momentum') {
+                start('1');
+                end('20');
+                choose('');
+                setBowler('');
+                setBatter('');
+                setOutcome('');
+                setStyle('');
+              }
+              show(k);
+            }}
+          >
             {k}
           </button>
         ))}
@@ -190,7 +210,7 @@ export default function Analysis({
         )
       ) : (
         <>
-          <div className="tools">
+          <div className="tools" onChange={() => setSeq(undefined)}>
             {pitch ? (
               <>
                 <Choice
@@ -252,7 +272,10 @@ export default function Analysis({
                   pick(b);
                 }}
                 zone={zone}
-                choose={choose}
+                choose={(z) => {
+                  choose(z);
+                  setSeq(undefined);
+                }}
               />
             ) : (
               <Wheel rows={rows} active={active} pick={pick} />
@@ -280,7 +303,12 @@ export default function Analysis({
                   <button onClick={() => watch(active)}>Replay #{active.seq}</button>
                 </div>
               ) : (
-                <p>No tracked deliveries for these filters.</p>
+                <p>
+                  {seq !== undefined ? '#' + seq + ' has no matching tracking in this view. ' : ''}
+                  {rows.length
+                    ? 'Select a delivery below.'
+                    : 'No tracked deliveries for these filters.'}
+                </p>
               )}
               <div className="events" role="group" aria-label="Linked deliveries">
                 {rows.map((b) => (
@@ -289,7 +317,7 @@ export default function Analysis({
                     aria-pressed={active === b}
                     onFocus={() => pick(b)}
                     onClick={() => pick(b)}
-                    onPointerEnter={(e) => {
+                    onPointerMove={(e) => {
                       if (e.pointerType === 'mouse') pick(b);
                     }}
                   >

@@ -1,5 +1,8 @@
 # Krikbuzz Live
 
+See [Phase 3 match analysis](docs/phase-3.md) for the interactive shot wheel,
+pitch density, chase estimates, partnerships and Director camera.
+
 See [scalability and recovery](docs/scalability.md) for local verification,
 capacity limits, operational diagnostics and replica planning.
 

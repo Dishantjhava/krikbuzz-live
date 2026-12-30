@@ -61,6 +61,15 @@ test('slow frames and late joins use the same ball time across different monoton
 });
 import { Adaptive } from '../web/arena/quality';
 
+test('intermittent slow frames accumulate pressure without changing the playhead', () => {
+  const q = new Adaptive();
+  for (let j = 0; j < 12; j++) {
+    q.sample(50);
+    q.sample(17);
+  }
+  expect(q.level).toBe(1);
+});
+
 test('sustained pressure reduces resolution and recovery requires stable frames', () => {
   const quality = new Adaptive();
   for (let i = 0; i < 12; i++) quality.sample(50);

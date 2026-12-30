@@ -97,7 +97,9 @@ export function PitchMap({
                   r={active === b ? 7 : 5}
                   stroke="white"
                   fill={active === b ? '#af2433' : '#1646ad'}
-                  onPointerEnter={() => pick(b)}
+                  onPointerMove={(e) => {
+                    if (e.pointerType === 'mouse') pick(b);
+                  }}
                   onClick={() => pick(b)}
                   style={{ cursor: 'pointer' }}
                 />

@@ -101,7 +101,7 @@ export function Hero({
             <i />
             {status}
           </span>
-          <span>T20 · Demo match</span>
+          <span>T20 · Simulation</span>
           <span className="venue">
             <MapPin size={14} /> Wankhede Stadium, Mumbai
           </span>
