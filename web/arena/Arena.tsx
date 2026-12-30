@@ -5,6 +5,8 @@ import type { Ball, Snapshot, Innings } from '../../shared/cricket';
 import { Hero, Dot } from '../Hero';
 import { Viewer, describe, type Selection } from './Viewer';
 import { breakdown, mergeDeliveries } from './stats';
+import { lazy, Suspense } from 'react';
+const Analysis = lazy(() => import('./MatchLab'));
 
 // Cache this round as it streams. Backfill only on a late join or a gap beyond the recent window.
 function useRound(match: Snapshot) {
@@ -127,6 +129,7 @@ function Mix({ innings }: { innings: Innings }) {
 export function Arena(props: ComponentProps<typeof Hero>) {
   const { match } = props;
   const [pin, setPin] = useState<Selection>();
+  const [open, setOpen] = useState(false);
   const [index, select] = useState<number>();
   const n = index ?? match.innings.length - 1;
   const [over, inspect] = useState<number>();
@@ -157,6 +160,16 @@ export function Arena(props: ComponentProps<typeof Hero>) {
           }}
         />
       </div>
+      <section className="panel lab" aria-label="Match analysis">
+        <button className="lab-title" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Match analysis <span>{open ? 'Close −' : 'Explore +'}</span>
+        </button>
+        {open && (
+          <Suspense fallback={<p role="status">Loading analysis…</p>}>
+            <Analysis match={match} balls={balls} watch={watch} partial={loading || error} />
+          </Suspense>
+        )}
+      </section>
       <div className="analytics">
         <section className="panel progress-chart" aria-label="Over analysis">
           <div className="chart-head">

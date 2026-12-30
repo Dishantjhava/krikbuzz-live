@@ -765,3 +765,33 @@
     padding: 6px;
   }
 }
+.lab {
+  padding: 16px;
+  margin: 16px 0;
+  color: #102948;
+  min-width: 0;
+}
+.lab-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: none;
+  width: 100%;
+  font-size: 18px;
+  color: inherit;
+  font-weight: 750;
+}
+.lab-title span {
+  font-size: 14px;
+  color: #154db9;
+}
+.lab :is(button, select) {
+  min-height: 42px;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.lab :focus-visible {
+  outline: 3px solid #185ed5;
+  outline-offset: 2px;
+}

@@ -1,0 +1,84 @@
+.study {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.study .tools,
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin: 12px 0;
+}
+.study label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.study :is(select, button) {
+  background: #edf3fa;
+  color: #153760;
+  font: inherit;
+  padding: 7px 12px;
+  max-width: 100%;
+  min-width: 0;
+}
+.study button:hover {
+  background: #dce9fb;
+}
+.study [aria-pressed='true'],
+.study .detail button {
+  background: #134bb6;
+  color: white;
+}
+.visual {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.visual > * {
+  min-width: 0;
+}
+.study svg {
+  display: block;
+  width: 100%;
+  max-width: 410px;
+  margin: auto;
+  transition: transform 0.35s;
+}
+.study svg.tilt {
+  transform: perspective(700px) rotateX(38deg);
+}
+.keys {
+  justify-content: center;
+  font-weight: 750;
+  gap: 16px;
+}
+.detail {
+  background: #f2f6fb;
+  padding: 14px;
+  border-radius: 12px;
+}
+.events {
+  display: grid;
+  gap: 5px;
+  max-height: 230px;
+  overflow: auto;
+  padding: 6px;
+}
+.events button {
+  text-align: left;
+}
+@media (max-width: 700px) {
+  .visual {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .study svg {
+    transition: none;
+  }
+}

@@ -1491,6 +1491,7 @@ withMatch(
       console.log('Rendering measurement unavailable: WebGL fallback');
       return;
     }
+    console.log('Initial viewer ms', Math.round(await page.evaluate(() => performance.now())));
     const quality = viewer.getByLabel('Render quality');
     await expect(quality).toHaveValue('Auto');
     await viewer.scrollIntoViewIfNeeded();
